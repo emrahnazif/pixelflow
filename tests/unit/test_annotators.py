@@ -693,5 +693,38 @@ class TestTrailAnnotator:
             pf.annotate.trail(canvas(), self._history(), position="bad_anchor")
 
 
+class TestSpotlightAnnotator:
+
+    def test_spotlight_dims_background_and_preserves_subject(self):
+        base = np.full((240, 320, 3), 200, dtype=np.uint8)
+        dets = detections([[80, 80, 160, 160]])
+        out = pf.annotate.spotlight(base.copy(), dets, dim=0.5, shape="box")
+        # Inside box preserved at 200, outside dimmed to ~100
+        assert tuple(out[120, 120]) == (200, 200, 200)
+        assert out[10, 10, 0] == 100
+
+    def test_spotlight_desaturate_blur_feather_and_empty_detections(self):
+        # Vivid red image so desaturation drops saturation clearly
+        vivid = np.zeros((240, 320, 3), dtype=np.uint8)
+        vivid[:, :] = (240, 20, 20)
+        poly = [[80, 80], [160, 80], [160, 160], [80, 160]]
+        dets = pf.Detections([pf.Detection(bbox=[80, 80, 160, 160], segments=poly, class_id=0)])
+
+        out = pf.annotate.spotlight(
+            vivid.copy(), dets, dim=0.2, desaturate=1.0, blur=12, padding=4, feather=10
+        )
+        # Subject stays vivid red (R >> G), background becomes neutral gray (R == G == B)
+        assert int(out[120, 120, 0]) - int(out[120, 120, 1]) > 150
+        assert abs(int(out[10, 10, 0]) - int(out[10, 10, 1])) <= 2
+
+        # Empty detections dims entire frame cleanly (no bright flash)
+        empty_out = pf.annotate.spotlight(vivid.copy(), pf.Detections(), dim=0.5)
+        assert empty_out[120, 120, 0] < 130
+
+        with pytest.raises(ValueError, match="shape"):
+            pf.annotate.spotlight(vivid.copy(), dets, shape="triangle")
+
+
+
 
 

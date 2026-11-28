@@ -15,6 +15,7 @@ from .mask import mask
 from .oval import oval
 from .pixelate import pixelate
 from .polygon import polygon
+from .spotlight import spotlight
 from .trail import trail
 from .zones import zones
 
@@ -45,6 +46,7 @@ __all__ = [
     # Shape annotators
     'oval',
     'polygon',
+    'spotlight',
     'trail',
 
     # Zone annotators
