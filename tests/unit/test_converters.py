@@ -365,6 +365,85 @@ class TestUltralyticsConverter:
         assert detections[0].class_name == "person"
         assert detections[1].class_name == "car"
 
+    def test_from_ultralytics_obb(self):
+        """Oriented-box models populate result.obb (with result.boxes = None)."""
+        class MockOBB:
+            def __init__(self):
+                self.xyxy = np.array([[10.0, 20.0, 110.0, 80.0]])
+                self.xyxyxyxy = np.array([[[15.0, 20.0], [110.0, 30.0], [105.0, 80.0], [10.0, 70.0]]])
+                self.conf = np.array([0.88])
+                self.cls = np.array([1])
+                self.id = np.array([5])
+            def cpu(self):
+                return self
+            def numpy(self):
+                return self
+            def __len__(self):
+                return 1
+
+        result = SimpleNamespace(
+            boxes=None,
+            obb=MockOBB(),
+            names={1: "ship"},
+            probs=None,
+            masks=None,
+            keypoints=None,
+        )
+        detections = pf.from_ultralytics([result])
+        assert len(detections) == 1
+        assert detections[0].bbox == [10.0, 20.0, 110.0, 80.0]
+        assert detections[0].segments == [[15.0, 20.0], [110.0, 30.0], [105.0, 80.0], [10.0, 70.0]]
+        assert detections[0].class_id == 1
+        assert detections[0].class_name == "ship"
+        assert detections[0].tracker_id == 5
+        assert detections[0].confidence == 0.88
+
+    def test_from_ultralytics_does_not_pin_ultralytics_masks(self, mock_ultralytics_result):
+        """Do not retain raw result.masks on Detections (kept GPU tensors alive)."""
+        polygon = np.array([[10.0, 20.0], [50.0, 20.0], [50.0, 60.0]], dtype=np.float32)
+        result = mock_ultralytics_result[0]
+        result.masks = SimpleNamespace(xy=[polygon, polygon])
+        detections = pf.from_ultralytics([result])
+        assert not hasattr(detections, "_ultralytics_masks")
+
+
+class TestSupervisionConverter:
+    """Tests for from_supervision and from_rfdetr converters."""
+
+    def test_reads_data_class_name_and_tracker_id(self):
+        sv_dets = SimpleNamespace(
+            xyxy=np.array([[10, 20, 100, 120], [50, 60, 150, 160]], dtype=float),
+            confidence=np.array([0.9, 0.7]),
+            class_id=np.array([0, 2]),
+            tracker_id=np.array([11, 22]),
+            mask=None,
+            data={"class_name": np.array(["person", "car"])},
+        )
+        detections = pf.from_rfdetr(sv_dets)
+        assert [d.class_name for d in detections] == ["person", "car"]
+        assert [d.tracker_id for d in detections] == [11, 22]
+
+    def test_labels_override_data_class_name(self):
+        sv_dets = SimpleNamespace(
+            xyxy=np.array([[10, 20, 100, 120]], dtype=float),
+            confidence=np.array([0.9]),
+            class_id=np.array([0]),
+            data={"class_name": np.array(["person"])},
+        )
+        detections = pf.from_supervision(sv_dets, labels={0: "human"})
+        assert detections[0].class_name == "human"
+
+    def test_does_not_fabricate_class_name_from_id(self):
+        sv_dets = SimpleNamespace(
+            xyxy=np.array([[10, 20, 100, 120]], dtype=float),
+            confidence=np.array([0.9]),
+            class_id=np.array([7]),
+            data={},
+        )
+        detections = pf.from_supervision(sv_dets)
+        assert detections[0].class_id == 7
+        assert detections[0].class_name is None
+
 
 # ============================================================================
 # Detectron2 Converter Tests

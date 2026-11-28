@@ -640,6 +640,35 @@ def from_ultralytics(ultralytics_results: Union[Any, List[Any]], labels=None):
             "from a classification model. Use pf.from_ultralytics_classification()."
         )
 
+    # Handle OBB models (result.boxes is None, detections live in result.obb)
+    obb = getattr(result, 'obb', None)
+    if (result.boxes is None or len(result.boxes) == 0) and obb is not None and len(obb) > 0:
+        obb_np = obb.cpu().numpy()
+        xyxy = obb_np.xyxy
+        corners = getattr(obb_np, 'xyxyxyxy', None)
+        confidences = obb_np.conf
+        class_ids = obb_np.cls.astype(int)
+        tracker_ids = obb_np.id.astype(int) if getattr(obb_np, 'id', None) is not None else None
+        names_map = getattr(result, 'names', None)
+
+        for i in range(len(xyxy)):
+            class_id = int(class_ids[i])
+            class_name = None
+            if labels is not None:
+                class_name, _ = get_label_info(labels, class_id)
+            elif names_map and class_id in names_map:
+                class_name = names_map[class_id]
+
+            detections_obj.add_detection(Detection(
+                bbox=xyxy[i].tolist(),
+                segments=corners[i] if corners is not None else None,
+                class_id=class_id,
+                class_name=class_name,
+                confidence=float(confidences[i]),
+                tracker_id=int(tracker_ids[i]) if tracker_ids is not None else None,
+            ))
+        return detections_obj
+
     # Handle case where there are no detections
     if result.boxes is None or len(result.boxes) == 0:
         return detections_obj
@@ -758,12 +787,7 @@ def from_ultralytics(ultralytics_results: Union[Any, List[Any]], labels=None):
         )
         
         detections_obj.add_detection(detection)
-    
-    # Store the original YOLO masks data for later use if needed
-    # This avoids processing masks until they're actually used
-    if has_masks:
-        detections_obj._ultralytics_masks = result.masks
-    
+
     return detections_obj
 
 
@@ -887,20 +911,29 @@ def from_supervision(
     confidence = getattr(supervision_detections, 'confidence', None)  # Optional, shape (n,) or None
     class_id = getattr(supervision_detections, 'class_id', None)  # Optional, shape (n,) or None
     mask = getattr(supervision_detections, 'mask', None)  # Optional, list of masks or None
+    tracker_id = getattr(supervision_detections, 'tracker_id', None)  # Optional, shape (n,) or None
+    data = getattr(supervision_detections, 'data', None)
+    data_class_names = data.get('class_name') if isinstance(data, dict) else None
 
     for i in range(len(xyxy)):
-        cid = int(class_id[i]) if class_id is not None else None
+        cid = int(class_id[i]) if class_id is not None and class_id[i] is not None else None
 
-        # Resolve class_name from labels
+        # Resolve class_name: explicit labels override sv.Detections.data['class_name'].
+        # Never fabricate str(cid) when no vocabulary or name was supplied.
         class_name, _ = get_label_info(labels, cid)
-        if class_name is None and cid is not None:
-            class_name = str(cid)
+        if class_name is None and data_class_names is not None and i < len(data_class_names):
+            raw_name = data_class_names[i]
+            if raw_name is not None:
+                class_name = str(raw_name)
+
+        tid = int(tracker_id[i]) if tracker_id is not None and tracker_id[i] is not None else None
 
         detection = Detection(
             bbox=xyxy[i].tolist(),  # Convert [x1,y1,x2,y2] numpy array to list
             confidence=float(confidence[i]) if confidence is not None else None,
             class_id=cid,
             class_name=class_name,
+            tracker_id=tid,
         )
 
         # Handle masks if present - store as list of mask arrays
