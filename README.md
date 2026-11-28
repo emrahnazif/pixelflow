@@ -150,7 +150,7 @@ Chain filters for complex queries with zero overhead:
 ```python
 # Get high-confidence people in the parking zone, tracked for 5+ seconds
 results = (detections
-    .filter_by_confidence(min_confidence=0.7)
+    .filter_by_confidence(0.7)
     .filter_by_class_name("person")
     .filter_by_zones(["parking_lot"])
     .filter_by_tracking_duration(min_seconds=5.0))
@@ -161,14 +161,12 @@ tall_objects = detections.filter_by_dimensions(min_height=200)
 squares = detections.filter_by_aspect_ratio(min_ratio=0.9, max_ratio=1.1)
 
 # Spatial filtering
-left_side = detections.filter_by_position(max_x=frame_width // 2)
+left_side = detections.filter_by_position(
+    "left", margin_percent=0.5, frame_width=frame_width, frame_height=frame_height
+)
 
 # Remove overlapping detections
 unique = detections.remove_duplicates(iou_threshold=0.5)
-
-# OCR-specific filters
-titles = detections.filter_by_text_level("title")
-english_text = detections.filter_by_text_language("en")
 ```
 
 ### Media Handling
@@ -368,7 +366,7 @@ def detector(image):
     return pf.from_ultralytics(model.predict(image))
 
 # Run on 4K image - automatically slices, detects, and merges
-large_image = cv2.imread("satellite.jpg")  # 4000x3000
+large_image = pf.read_image("satellite.jpg")  # 4000x3000
 detections = slicer.predict(large_image, detector)
 ```
 
@@ -380,18 +378,17 @@ Track objects crossing defined lines:
 import pixelflow as pf
 
 crossings = pf.Crossings()
-crossings.add_line(
+crossings.add_crossing(
     start=(100, 300),
     end=(500, 300),
     line_id="entry_line",
-    direction="down"  # Only count downward crossings
 )
 
 for frame in video:
     detections = tracker.update(pf.from_ultralytics(model.predict(frame)))
     crossings.update(detections)
 
-    print(f"Crossed: {crossings.get_counts()}")
+    print(f"Crossed: {crossings.get_crossing_counts()}")
     frame = pf.annotate.crossings(frame, crossings)
 ```
 
