@@ -81,31 +81,35 @@ PALETTES = {
 }
 
 
-def _get_color_for_prediction(prediction, colors_override=None, palette='default'):
-    """
-    Ultra-fast color assignment for predictions.
-
-    Args:
-        prediction: Object with class_id attribute
-        colors_override: Optional list of RGB color tuples (highest priority)
-        palette: Palette name ('default', 'vibrant', 'pastel') - ignored if colors_override is provided
-
-    Returns:
-        RGB color tuple for the prediction
-    """
+def _get_color_for_prediction(
+    prediction,
+    colors_override=None,
+    palette='default',
+    color_by='class',
+    index=0,
+):
+    """Assign an RGB color tuple to a prediction by `'class'`, `'track'`, or `'instance'`."""
     active = colors_override if colors_override else PALETTES.get(palette, DEFAULT_PALETTE)
 
-    # class_id is optional on Detection, and callers may set it to a string or
-    # leave it None (from_sam, hand-built boxes). Neither should raise on
-    # annotation.
-    class_id = prediction.class_id
-    if class_id is None:
-        return active[0]
-    if isinstance(class_id, str):
-        # Deterministic across runs, unlike hash() which is seed-randomised.
-        class_id = sum(class_id.encode("utf-8"))
+    if color_by == 'instance':
+        return active[index % len(active)]
 
-    return active[class_id % len(active)]
+    if color_by == 'track':
+        key = getattr(prediction, 'tracker_id', None)
+        if key is None:
+            key = prediction.class_id
+    elif color_by == 'class':
+        key = prediction.class_id
+    else:
+        raise ValueError(f"color_by must be 'class', 'track', or 'instance', got {color_by!r}")
+
+    if key is None:
+        return active[0]
+    if isinstance(key, str):
+        # Deterministic across runs, unlike hash() which is seed-randomised.
+        key = sum(key.encode("utf-8"))
+
+    return active[key % len(active)]
 
 
 def _color_for_id(key) -> tuple:

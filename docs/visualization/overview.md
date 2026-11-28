@@ -56,16 +56,24 @@ the same code gives readable marks on a 640×480 frame and on a 4K photo. On the
 above, lines are 4 pixels wide. Every function takes the size as an argument (`thickness`,
 `font_scale`, `radius`...) when you want to set it yourself.
 
-## Colors follow the class
+## Colors follow the class (or track, or instance)
 
-Each detection takes its color from its `class_id`, so every person has the same color, in every
-function and in every frame of a video. With the default palette of 20 colors, class `n` gets
-color `n % 20`. A detection without a `class_id` gets the first color.
+By default each detection takes its color from its `class_id`, so every person has the same color,
+in every function and in every frame of a video. With the default palette of 20 colors, class `n`
+gets color `n % 20`. A detection without a `class_id` gets the first color.
+
+Pass `color_by` to switch what drives the color on any detection annotator:
+
+- `"class"` (default): color by `class_id`.
+- `"track"`: color by `tracker_id` (falls back to `class_id` when untracked), so every tracked
+  object of the same class stands out.
+- `"instance"`: color by position in `detections`, useful for classless masks such as SAM.
 
 Pass `colors` to use your own list of RGB colors, with the same rule:
 
 ```python
 image = pf.annotate.box(image, detections, colors=pf.colors.PASTEL_PALETTE)
+image = pf.annotate.box(image, detections, color_by="track")
 image = pf.annotate.box(image, detections, colors=[(255, 0, 0)])  # everything red
 ```
 

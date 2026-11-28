@@ -50,11 +50,12 @@ image = pf.annotate.label(image, detections, "#{tracker_id}\n{class_name}")
 ## Where labels go
 
 `position` places the label against the box: `"top_left"` (default), `"top_center"`,
-`"top_right"`, `"center_left"`, `"center"`, `"center_right"`, `"bottom_left"`, `"bottom_center"`
-or `"bottom_right"`. Top labels sit just above the box and bottom labels just below it.
+`"top_right"`, `"left_center"`, `"center"`, `"right_center"`, `"bottom_left"`, `"bottom_center"`
+or `"bottom_right"` (`"center_left"` and `"center_right"` are also accepted as aliases). Top
+labels sit just above the box and bottom labels just below it.
 
-Labels are not moved to stay inside the image: a top label on a box that touches the top edge is
-cut off. Use a center or bottom position for objects that fill the frame.
+Labels are clamped inside the image edges so a top label on a box at `y = 0` stays readable
+instead of being cut off.
 
 ## Parameters
 
@@ -67,9 +68,11 @@ cut off. Use a center or bottom position for objects that fill the frame.
 | `font_scale` | from the image size | text size: 0.94 on a 1920×1280 image |
 | `padding` | `6` | pixels between the text and the edge of its background |
 | `line_spacing` | `2` | extra pixels between lines |
-| `bg_color` | the class color | one RGB color for every label's background |
+| `bg_color` | from `colors`/`palette` | one RGB color for every label's background |
 | `text_color` | `(255, 255, 255)` | RGB color of the text |
+| `colors` | `None` | custom list of RGB colors to match `box` or `mask` |
+| `palette` | `"default"` | `"default"`, `"vibrant"` or `"pastel"` (ignored if `colors` or `bg_color` is set) |
+| `color_by` | `"class"` | `"class"`, `"track"` or `"instance"` (ignored if `bg_color` is set) |
 
-The background takes the same color as the detection's [box](/docs/visualization/box.md) with the
-default palette. `label` has no `colors` argument: to match boxes drawn with your own `colors`,
-set one `bg_color`.
+When `bg_color` is left as `None`, the background follows the same `colors`, `palette` and
+`color_by` rules as [box](/docs/visualization/box.md) and the other annotators.

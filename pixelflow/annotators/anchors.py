@@ -22,12 +22,13 @@ from ..strategies import (
 
 
 def anchors(
-    image: np.ndarray, 
+    image: np.ndarray,
     detections: 'Detections',
     strategy: Union[str, List[str]] = None,
     radius: Optional[int] = None,
     thickness: Optional[int] = None,
-    colors: Optional[List[tuple]] = None
+    colors: Optional[List[tuple]] = None,
+    color_by: str = 'class',
 ) -> np.ndarray:
     """
     Draw anchor points on detected objects based on trigger strategies.
@@ -136,9 +137,9 @@ def anchors(
         strategies_to_draw = [strategy]
     
     # Draw anchor points for each detection
-    for result in detections:
+    for idx, result in enumerate(detections):
         bbox = result.bbox
-        color = _get_color_for_prediction(result, colors)
+        color = _get_color_for_prediction(result, colors, color_by=color_by, index=idx)
         
         # Draw each anchor point
         for anchor_strategy in strategies_to_draw:

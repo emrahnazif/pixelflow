@@ -12,7 +12,8 @@ def mask(
     frame: np.ndarray,
     detections: 'Detections',
     opacity: float = 0.5,
-    colors: Optional[List[tuple]] = None
+    colors: Optional[List[tuple]] = None,
+    color_by: str = 'class',
 ) -> np.ndarray:
     """
     Overlay segmentation masks on a video frame with support for both binary masks and polygon formats.
@@ -89,11 +90,11 @@ def mask(
     rects = []  # (y0, y1, x0, x1) of each drawn mask
 
     # Draw all masks to the overlay; where masks overlap, the later one's colour wins
-    for result in detections:
+    for idx, result in enumerate(detections):
         if result.masks is None:
             continue
 
-        color = _get_color_for_prediction(result, colors)
+        color = _get_color_for_prediction(result, colors, color_by=color_by, index=idx)
 
         for mask_data in result.masks:
             local = None  # the mask inside its rectangle

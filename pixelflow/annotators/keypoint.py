@@ -16,7 +16,8 @@ def keypoint(
     thickness: Optional[int] = None,
     colors: Optional[List[tuple]] = None,
     show_names: bool = False,
-    min_confidence: float = 0.0
+    min_confidence: float = 0.0,
+    color_by: str = 'class',
 ) -> np.ndarray:
     """
     Draw keypoint markers on detected objects.
@@ -102,12 +103,12 @@ def keypoint(
         thickness = -1
 
     # Draw keypoints for each detection
-    for detection in detections:
+    for idx, detection in enumerate(detections):
         # Skip if no keypoints
         if detection.keypoints is None or len(detection.keypoints) == 0:
             continue
 
-        color = _get_color_for_prediction(detection, colors)
+        color = _get_color_for_prediction(detection, colors, color_by=color_by, index=idx)
 
         # Draw each keypoint
         for kp in detection.keypoints:

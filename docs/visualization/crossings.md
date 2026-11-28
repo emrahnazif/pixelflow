@@ -47,9 +47,20 @@ Without a `color`, each line gets its own, picked from its id; pass `color` when
 
 ## Parameters
 
+`pf.annotate.crossings(image, crossings_manager, **kwargs)` draws every line in the manager and
+forwards any styling options to `pf.annotate.crossing(image, crossing_line, ...)`, which you can
+also call directly for a single line.
+
 | Parameter | Default | |
 |-----------|---------|---|
 | `image` | | RGB image, drawn on in place |
-| `crossings_manager` | | the `pf.Crossings` to draw |
+| `crossings_manager` | | the `pf.Crossings` to draw (or a single `Crossing` for `pf.annotate.crossing`) |
+| `thickness` | from image size | line thickness in pixels |
+| `color` | `crossing_line.color` | RGB override for the line and text box |
+| `text_color` | `(255, 255, 255)` | RGB color for the count text |
+| `custom_in_text`, `custom_out_text` | `"in"`, `"out"` | custom labels for each direction |
+| `display_in_count`, `display_out_count` | `True` | toggle either counter |
+| `display_text_box` | `True` | draw a filled background behind the counts |
+| `text_centered` | `True` | center counts on the line (`False` places them near the end) |
 
-Line width and text size follow the image size; the text is white on the line's color.
+Line width and text size follow the image size when left as `None`.

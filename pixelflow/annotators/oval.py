@@ -10,12 +10,13 @@ from ..colors import _get_color_for_prediction
 
 
 def oval(
-    image: np.ndarray, 
-    detections: 'Detections', 
-    thickness: Optional[int] = None, 
-    start_angle: int = -45, 
-    end_angle: int = 235, 
-    colors: Optional[List[Tuple[int, int, int]]] = None
+    image: np.ndarray,
+    detections: 'Detections',
+    thickness: Optional[int] = None,
+    start_angle: int = -45,
+    end_angle: int = 235,
+    colors: Optional[List[Tuple[int, int, int]]] = None,
+    color_by: str = 'class',
 ) -> np.ndarray:
     """
     Draws elliptical footprints at the bottom of detected objects.
@@ -97,12 +98,12 @@ def oval(
         params = _get_adaptive_params(image)
         thickness = params['thickness']
     
-    for result in detections:
+    for idx, result in enumerate(detections):
         box = result.bbox
         x1, y1, x2, y2 = map(int, box)
         
         # Get color for this detection
-        color = _get_color_for_prediction(result, colors)
+        color = _get_color_for_prediction(result, colors, color_by=color_by, index=idx)
         
         # Calculate ellipse parameters
         center = (int((x1 + x2) / 2), y2)  # Bottom center of bbox

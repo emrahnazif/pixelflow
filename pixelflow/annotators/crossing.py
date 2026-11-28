@@ -116,10 +116,7 @@ def crossing(
         crossings : Convenience function for annotating multiple crossing lines
     """
     assert isinstance(image, np.ndarray), "Input image must be a NumPy array."
-    
-    # Import colors locally to avoid circular dependency
-    from ..colors import PASTEL_PALETTE
-    
+
     # Get adaptive parameters
     params = _get_adaptive_params(image)
     
@@ -202,71 +199,8 @@ def crossing(
     return image
 
 
-def crossings(image: np.ndarray, crossings_manager) -> np.ndarray:
-    """
-    Draw multiple crossing lines with count annotations on an image.
-    
-    This convenience function iterates through all crossing lines managed by a
-    Crossings object and draws each one with its individual styling and count
-    information using the crossing() function.
-    
-    Args:
-        image (np.ndarray): Input RGB image to annotate. Must be a 3-channel NumPy array
-                           with shape (height, width, 3).
-        crossings_manager: Crossings manager object containing multiple crossing lines.
-                          Must have a 'crossings' attribute that is iterable,
-                          containing Crossing objects.
-        
-    Returns:
-        np.ndarray: The input image with all crossing lines and count annotations drawn.
-                   Same shape and dtype as input image. Image is modified in-place.
-    
-    Raises:
-        AttributeError: If crossings_manager lacks 'crossings' attribute or if
-                       individual crossing objects lack required attributes.
-        AssertionError: If image is not a NumPy array (raised by underlying
-                       crossing() calls).
-        
-    Example:
-        >>> import cv2
-        >>> import pixelflow as pf
-        >>> 
-        >>> # Load image and create crossing manager
-        >>> image = cv2.imread("intersection.jpg")
-        >>> crossings_manager = pf.Crossings()
-        >>> 
-        >>> # Add multiple crossing lines
-        >>> crossings_manager.add_crossing(
-        ...     start=(0, 500), end=(1920, 500),
-        ...     name="Horizontal Line", color=(255, 0, 0)
-        ... )
-        >>> crossings_manager.add_crossing(
-        ...     start=(960, 0), end=(960, 1080),
-        ...     name="Vertical Line", color=(0, 255, 0)
-        ... )
-        >>> 
-        >>> # Draw all crossings at once
-        >>> annotated = pf.annotate.crossings(image, crossings_manager)
-        >>> 
-        >>> # Alternative workflow with tracking integration
-        >>> tracker = pf.tracker.ByteTrack()
-        >>> for frame in frames:
-        ...     outputs = yolo_model.predict(frame)
-        ...     results = pf.from_ultralytics(outputs)
-        ...     results = tracker.update(results)
-        ...     results = crossings_manager.update(results)  # Update counts
-        ...     annotated = pf.annotate.crossings(frame, crossings_manager)
-    
-    Notes:
-        - Each crossing line is drawn with its individual color, name, and styling
-        - The function processes crossings in the order they appear in the manager
-        - All crossing lines share the same adaptive sizing parameters based on image resolution
-        - The input image is modified in-place for efficiency
-        - This is equivalent to calling crossing() individually for each line
-        
-    See Also:
-        crossing : Function for annotating a single crossing line
-    """
+def crossings(image: np.ndarray, crossings_manager, **kwargs) -> np.ndarray:
+    """Draw all crossing lines managed by `crossings_manager`, forwarding `**kwargs` to `crossing()`."""
     for crossing_line in crossings_manager.crossings:
-        image = crossing(image, crossing_line)
+        image = crossing(image, crossing_line, **kwargs)
     return image

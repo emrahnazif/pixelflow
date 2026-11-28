@@ -407,6 +407,92 @@ class TestCrossings:
         before = canvas()
         assert np.array_equal(pf.annotate.crossings(before.copy(), pf.Crossings()), before)
 
+    def test_single_crossing_exported_and_crossings_forwards_kwargs(self):
+        mgr = self._lines(((40, 120), (280, 120)))
+        line = mgr.crossings[0]
+
+        single = pf.annotate.crossing(canvas(), line, color=(0, 255, 0), thickness=4, display_text_box=False)
+        multi = pf.annotate.crossings(canvas(), mgr, color=(0, 255, 0), thickness=4, display_text_box=False)
+        assert np.array_equal(single, multi)
+        # Green pixels were drawn along the line
+        assert np.any((multi[:, :, 0] == 0) & (multi[:, :, 1] == 255) & (multi[:, :, 2] == 0))
+
+
+# ============================================================================
+# color_by and label colors/positions
+# ============================================================================
+
+class TestColorByAndLabelPolish:
+
+    def test_color_by_track_and_instance_distinguish_same_class_boxes(self):
+        dets = pf.Detections([
+            pf.Detection(bbox=[20, 20, 80, 80], class_id=0, tracker_id=1),
+            pf.Detection(bbox=[140, 20, 200, 80], class_id=0, tracker_id=2),
+        ])
+        palette = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
+
+        by_class = pf.annotate.box(canvas(), dets, thickness=2, colors=palette, color_by="class")
+        assert tuple(by_class[20, 50]) == tuple(by_class[20, 170]) == (255, 0, 0)
+
+        by_track = pf.annotate.box(canvas(), dets, thickness=2, colors=palette, color_by="track")
+        assert tuple(by_track[20, 50]) == (0, 255, 0)
+        assert tuple(by_track[20, 170]) == (0, 0, 255)
+
+        by_instance = pf.annotate.box(canvas(), dets, thickness=2, colors=palette, color_by="instance")
+        assert tuple(by_instance[20, 50]) == (255, 0, 0)
+        assert tuple(by_instance[20, 170]) == (0, 255, 0)
+
+        with pytest.raises(ValueError, match="color_by"):
+            pf.annotate.box(canvas(), dets, color_by="invalid")
+
+    def test_label_colors_palette_color_by_and_canonical_side_positions(self):
+        dets = pf.Detections([
+            pf.Detection(bbox=[40, 80, 120, 160], class_id=0, tracker_id=1, class_name="a"),
+            pf.Detection(bbox=[180, 80, 260, 160], class_id=0, tracker_id=2, class_name="b"),
+        ])
+        palette = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
+
+        img = pf.annotate.label(canvas(), dets, colors=palette, color_by="instance")
+        # First label uses red background, second uses green background
+        assert np.any((img[:, :150, 0] == 255) & (img[:, :150, 1] == 0) & (img[:, :150, 2] == 0))
+        assert np.any((img[:, 150:, 0] == 0) & (img[:, 150:, 1] == 255) & (img[:, 150:, 2] == 0))
+
+        # left_center / right_center match legacy center_left / center_right
+        a_left = pf.annotate.label(canvas(), dets[:1], texts=["hi"], position="left_center")
+        b_left = pf.annotate.label(canvas(), dets[:1], texts=["hi"], position="center_left")
+        assert np.array_equal(a_left, b_left)
+
+        a_right = pf.annotate.label(canvas(), dets[:1], texts=["hi"], position="right_center")
+        b_right = pf.annotate.label(canvas(), dets[:1], texts=["hi"], position="center_right")
+        assert np.array_equal(a_right, b_right)
+
+    def test_color_by_accepted_by_all_detection_annotators(self):
+        mask_arr = np.zeros((240, 320), dtype=bool)
+        mask_arr[40:100, 40:100] = True
+        dets = pf.Detections([
+            pf.Detection(
+                bbox=[40, 40, 100, 100],
+                class_id=0,
+                tracker_id=3,
+                masks=[mask_arr],
+                segments=[[40, 40], [100, 40], [100, 100], [40, 100]],
+                keypoints=[pf.KeyPoint(50, 50, 0, "nose", 0.9), pf.KeyPoint(80, 80, 1, "left_shoulder", 0.9)],
+            )
+        ])
+        for fn, extra in [
+            (pf.annotate.box, {}),
+            (pf.annotate.filled_box, {}),
+            (pf.annotate.mask, {}),
+            (pf.annotate.polygon, {}),
+            (pf.annotate.oval, {}),
+            (pf.annotate.anchors, {}),
+            (pf.annotate.keypoint, {}),
+            (pf.annotate.keypoint_skeleton, {"connections": [("nose", "left_shoulder")]}),
+            (pf.annotate.label, {"texts": ["ok"]}),
+        ]:
+            out = fn(canvas(), dets, color_by="track", **extra)
+            assert out.shape == (240, 320, 3)
+
 
 # ============================================================================
 # Composition and edges

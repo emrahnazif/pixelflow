@@ -41,7 +41,8 @@ def keypoint_skeleton(
     connections: Optional[List[Tuple[str, str]]] = None,
     thickness: Optional[int] = None,
     colors: Optional[List[tuple]] = None,
-    min_confidence: float = 0.0
+    min_confidence: float = 0.0,
+    color_by: str = 'class',
 ) -> np.ndarray:
     """
     Draw skeleton connections between keypoints.
@@ -137,12 +138,12 @@ def keypoint_skeleton(
         connections = COCO_SKELETON
 
     # Draw skeleton for each detection
-    for detection in detections:
+    for idx, detection in enumerate(detections):
         # Skip if no keypoints
         if detection.keypoints is None or len(detection.keypoints) == 0:
             continue
 
-        color = _get_color_for_prediction(detection, colors)
+        color = _get_color_for_prediction(detection, colors, color_by=color_by, index=idx)
 
         # Build keypoint lookup dictionary for fast access
         # Connections are named, so unnamed keypoints cannot take part in a skeleton.

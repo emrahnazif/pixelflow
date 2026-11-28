@@ -13,7 +13,7 @@ from .anchors import anchors
 from .blur import blur
 from .box import box
 from .classification import classification
-from .crossing import crossings
+from .crossing import crossing, crossings
 from .filled_box import filled_box
 from .keypoint import keypoint
 from .keypoint_skeleton import keypoint_skeleton
@@ -49,5 +49,6 @@ __all__ = [
 
     # Zone annotators
     'zones',
+    'crossing',
     'crossings',
 ]

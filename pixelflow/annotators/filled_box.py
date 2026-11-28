@@ -10,10 +10,11 @@ from ..colors import _get_color_for_prediction
 
 
 def filled_box(
-    image: np.ndarray, 
-    detections: 'Detections', 
-    opacity: Optional[float] = None, 
-    colors: Optional[List[tuple]] = None
+    image: np.ndarray,
+    detections: 'Detections',
+    opacity: Optional[float] = None,
+    colors: Optional[List[tuple]] = None,
+    color_by: str = 'class',
 ) -> np.ndarray:
     """
     Draw filled bounding boxes with opacity on detected objects.
@@ -101,7 +102,7 @@ def filled_box(
     img_h, img_w = image.shape[:2]
 
     # Blend strictly inside each box's clipped ROI rather than copying the full frame
-    for result in detections:
+    for idx, result in enumerate(detections):
         bbox = result.bbox
         x1, y1, x2, y2 = map(int, bbox)
         if x1 > x2:
@@ -114,7 +115,7 @@ def filled_box(
         if rx1 >= rx2 or ry1 >= ry2:
             continue
 
-        color = _get_color_for_prediction(result, colors)
+        color = _get_color_for_prediction(result, colors, color_by=color_by, index=idx)
         roi = image[ry1:ry2, rx1:rx2]
         if opacity >= 1.0:
             roi[:] = color
