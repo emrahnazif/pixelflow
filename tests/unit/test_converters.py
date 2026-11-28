@@ -310,11 +310,10 @@ class TestUltralyticsConverter:
         assert [d.class_id for d in detections] == [0, 2]
         assert [d.class_name for d in detections] == ["person", "car"]
 
-    def test_from_ultralytics_multiple_results(self, mock_ultralytics_result):
-        """Test conversion with multiple result objects."""
-        # Simulate batch processing
-        detections = pf.from_ultralytics(mock_ultralytics_result)
-        assert isinstance(detections, pf.Detections)
+    def test_from_ultralytics_multiple_results_raises(self, mock_ultralytics_result):
+        """Passing a multi-image list raises instead of silently dropping images 1..N."""
+        with pytest.raises(ValueError, match="2 images were passed"):
+            pf.from_ultralytics(mock_ultralytics_result * 2)
 
     def test_from_ultralytics_empty(self):
         """Test conversion with empty results."""
@@ -1017,6 +1016,20 @@ class TestArraysConverter:
             boxes=[[0, 0, 1, 1]], scores=[0.9], texts=np.array(["Hello"]),
         )
         assert type(detections[0].text) is str
+
+    def test_tracker_ids_and_optional_scores(self):
+        detections = pf.from_arrays(
+            boxes=[[0, 0, 10, 10], [20, 20, 40, 40]],
+            tracker_ids=[7, None],
+        )
+        assert [d.tracker_id for d in detections] == [7, None]
+        assert [d.confidence for d in detections] == [None, None]
+
+    def test_mismatched_tracker_ids_raises(self):
+        with pytest.raises(ValueError, match="tracker_ids describes 1"):
+            pf.from_arrays(
+                boxes=[[0, 0, 1, 1], [2, 2, 3, 3]], scores=[0.9, 0.8], tracker_ids=[1],
+            )
 
 
 class TestNoBundledVocabulary:

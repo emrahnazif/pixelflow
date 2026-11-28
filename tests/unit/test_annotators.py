@@ -371,6 +371,16 @@ class TestKeypointAnnotators:
         assert np.array_equal(
             pf.annotate.keypoint_skeleton(before.copy(), detections([BOX])), before)
 
+    def test_skeleton_warns_when_keypoints_have_no_names(self):
+        before = canvas()
+        unnamed = pf.Detections([pf.Detection(
+            bbox=list(BOX),
+            keypoints=[pf.KeyPoint(x=100, y=100, id=0), pf.KeyPoint(x=120, y=120, id=1)],
+        )])
+        with pytest.warns(UserWarning, match="no keypoints have names"):
+            after = pf.annotate.keypoint_skeleton(before.copy(), unnamed)
+        assert np.array_equal(after, before)
+
 
 # ============================================================================
 # crossings -- takes a Crossings manager, not Detections

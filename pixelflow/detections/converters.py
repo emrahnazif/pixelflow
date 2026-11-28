@@ -5,7 +5,7 @@ import warnings
 import numpy as np
 from typing import (List, Dict, Any, Union, Optional)
 from pixelflow.arrays import to_numpy
-from pixelflow.labels import get_label_info
+from pixelflow.labels import build_name_index, get_label_info
 from pixelflow.validators import round_coord, validate_segments
 
 __all__ = [
@@ -236,12 +236,12 @@ def from_florence2(
     return detections_obj
 
 
-def from_arrays(boxes, scores, class_ids=None, masks=None, keypoints=None, labels=None,
-                texts=None, segments=None):
+def from_arrays(boxes, scores=None, class_ids=None, masks=None, keypoints=None, labels=None,
+                texts=None, segments=None, tracker_ids=None):
     """Convert plain NumPy/Torch arrays into `Detections`.
 
-    `boxes` must be `(N, 4)` absolute pixel XYXY; `scores` is `(N,)`; optional
-    `class_ids`, `masks` `(N, H, W)`, `keypoints` `(N, K, 3)`, `texts`, and `segments`
+    `boxes` must be `(N, 4)` absolute pixel XYXY; optional `scores`, `class_ids`,
+    `masks` `(N, H, W)`, `keypoints` `(N, K, 3)`, `texts`, `segments`, and `tracker_ids`
     must match `len(boxes)`. `labels` resolves class/keypoint names.
     """
     from .detections import Detections, Detection
@@ -251,8 +251,10 @@ def from_arrays(boxes, scores, class_ids=None, masks=None, keypoints=None, label
     boxes = to_numpy(boxes)
     scores = to_numpy(scores)
     class_ids = to_numpy(class_ids)
-    masks = to_numpy(masks)
+    if masks is not None and (hasattr(masks, "detach") or isinstance(masks, np.ndarray)):
+        masks = to_numpy(masks)
     keypoints = to_numpy(keypoints)
+    tracker_ids = to_numpy(tracker_ids)
     # texts and segments stay in whatever sequence they arrived in. numpy would turn
     # strings into `numpy.str_` and would collapse polygons of differing vertex counts
     # into an object array, so neither gains anything from the round-trip.
@@ -260,7 +262,8 @@ def from_arrays(boxes, scores, class_ids=None, masks=None, keypoints=None, label
     count = len(boxes)
     for name, array in (("scores", scores), ("class_ids", class_ids),
                         ("masks", masks), ("keypoints", keypoints),
-                        ("texts", texts), ("segments", segments)):
+                        ("texts", texts), ("segments", segments),
+                        ("tracker_ids", tracker_ids)):
         if array is not None and len(array) != count:
             raise ValueError(
                 f"{name} describes {len(array)} detections but boxes describes {count}"
@@ -270,21 +273,41 @@ def from_arrays(boxes, scores, class_ids=None, masks=None, keypoints=None, label
         # A model that locates without naming has no class_id, and `get_label_info`
         # already answers (None, None) for one -- so an unnamed detection costs no branch
         # here beyond not casting None to int.
-        class_id = int(class_ids[i]) if class_ids is not None else None
+        class_id = int(class_ids[i]) if class_ids is not None and class_ids[i] is not None else None
         class_name, kp_names = get_label_info(labels, class_id)
 
         kpts = _build_keypoints(keypoints[i], kp_names) if keypoints is not None else None
+
+        det_masks = None
+        if masks is not None and masks[i] is not None:
+            m = masks[i]
+            if hasattr(m, "detach") or isinstance(m, np.ndarray):
+                det_masks = [to_numpy(m).astype(bool)]
+            else:
+                det_masks = [m]
+
+        tracker_id = (
+            int(tracker_ids[i])
+            if tracker_ids is not None and tracker_ids[i] is not None
+            else None
+        )
+        confidence = (
+            float(scores[i])
+            if scores is not None and scores[i] is not None
+            else None
+        )
 
         # Handed over raw: `Detection.segments` is a validating property, and normalizing
         # here as well would run the numpy round-trip twice on a per-frame path.
         detections_obj.add_detection(Detection(
             bbox=boxes[i].tolist(),
-            masks=[masks[i].astype(bool)] if masks is not None else None,
+            masks=det_masks,
             segments=segments[i] if segments is not None else None,
             keypoints=kpts,
             class_id=class_id,
             class_name=class_name,
-            confidence=float(scores[i]),
+            confidence=confidence,
+            tracker_id=tracker_id,
             # str() rather than the value itself, so a caller who did pass a numpy array
             # of strings gets `str` out. An empty read is content; only None is absence.
             text=None if texts is None or texts[i] is None else str(texts[i]),
@@ -381,25 +404,25 @@ def from_mayaku(mayaku_result, labels=None):
 
 
 def from_ultralytics(ultralytics_results: Union[Any, List[Any]], labels=None):
-    """Convert Ultralytics YOLO detection, segmentation, pose, tracking, or OBB results into `Detections`.
+    """Convert a single-image Ultralytics YOLO detection, seg, pose, tracking, or OBB result into `Detections`.
 
-    Raises `ValueError` on classification results (use `from_ultralytics_classification`).
+    Raises `ValueError` on multi-image lists or classification results (use `from_ultralytics_classification`).
     `labels` overrides `result.names` and supplies pose keypoint names.
     """
-    from .detections import Detections, Detection
+    from .detections import Detections
 
-    detections_obj = Detections()
-
-    # Handle empty results
     if not ultralytics_results:
-        return detections_obj
+        return Detections()
 
-    # Handle both single result and list of results
     if isinstance(ultralytics_results, list):
-        # Get the first result (YOLO returns a list with one result per image)
+        if len(ultralytics_results) > 1:
+            raise ValueError(
+                f"{len(ultralytics_results)} images were passed, and only one can be "
+                f"converted -- the rest would be silently dropped. Convert each result "
+                f"separately: [pf.from_ultralytics(r) for r in results]"
+            )
         result = ultralytics_results[0]
     else:
-        # Already a single result object
         result = ultralytics_results
 
     # A classification model localises nothing, so it has no detections to report.
@@ -411,155 +434,74 @@ def from_ultralytics(ultralytics_results: Union[Any, List[Any]], labels=None):
             "from a classification model. Use pf.from_ultralytics_classification()."
         )
 
+    effective_labels = labels if labels is not None else getattr(result, 'names', None)
+
     # Handle OBB models (result.boxes is None, detections live in result.obb)
     obb = getattr(result, 'obb', None)
     if (result.boxes is None or len(result.boxes) == 0) and obb is not None and len(obb) > 0:
         obb_np = obb.cpu().numpy()
-        xyxy = obb_np.xyxy
         corners = getattr(obb_np, 'xyxyxyxy', None)
-        confidences = obb_np.conf
-        class_ids = obb_np.cls.astype(int)
         tracker_ids = obb_np.id.astype(int) if getattr(obb_np, 'id', None) is not None else None
-        names_map = getattr(result, 'names', None)
+        return from_arrays(
+            boxes=obb_np.xyxy,
+            scores=obb_np.conf,
+            class_ids=obb_np.cls.astype(int),
+            segments=corners,
+            tracker_ids=tracker_ids,
+            labels=effective_labels,
+        )
 
-        for i in range(len(xyxy)):
-            class_id = int(class_ids[i])
-            class_name = None
-            if labels is not None:
-                class_name, _ = get_label_info(labels, class_id)
-            elif names_map and class_id in names_map:
-                class_name = names_map[class_id]
-
-            detections_obj.add_detection(Detection(
-                bbox=xyxy[i].tolist(),
-                segments=corners[i] if corners is not None else None,
-                class_id=class_id,
-                class_name=class_name,
-                confidence=float(confidences[i]),
-                tracker_id=int(tracker_ids[i]) if tracker_ids is not None else None,
-            ))
-        return detections_obj
-
-    # Handle case where there are no detections
     if result.boxes is None or len(result.boxes) == 0:
-        return detections_obj
-    
+        return Detections()
+
     # One device-to-host copy, then named fields rather than `data` columns: tracking
     # inserts the track id before conf and cls, and only Ultralytics knows the layout.
     boxes = result.boxes.cpu().numpy()
-    xyxy = boxes.xyxy
-    confidences = boxes.conf
-    class_ids = boxes.cls.astype(int)
     tracker_ids = boxes.id.astype(int) if boxes.id is not None else None
-    
-    # Check if we have segmentation masks
+
     has_masks = hasattr(result, 'masks') and result.masks is not None
-    
-    # Process each detection
-    num_detections = len(xyxy)
-    
-    # Get binary masks if available (shape: [num_masks, height, width])
-    binary_masks = None
-    orig_shape = None
-    if has_masks and hasattr(result.masks, 'data'):
-        # Convert masks to numpy arrays
-        binary_masks = result.masks.data.cpu().numpy()
-        # Get original image shape from masks or result
-        if hasattr(result.masks, 'orig_shape'):
-            orig_shape = result.masks.orig_shape  # (height, width)
-        elif hasattr(result, 'orig_shape'):
-            orig_shape = result.orig_shape  # (height, width)
-
-    # Check if we have keypoints (pose estimation)
-    has_keypoints = hasattr(result, 'keypoints') and result.keypoints is not None
-    keypoints_data = None
-    if has_keypoints:
-        keypoints_data = result.keypoints.data.cpu().numpy()  # Shape: [N, 17, 3]
-
-    for i in range(num_detections):
-        # Basic detection info
-        bbox = xyxy[i].tolist()
-        confidence = float(confidences[i])
-        class_id = int(class_ids[i])
-        
-        # Extract class name — labels overrides result.names when provided
-        class_name = None
-        if labels is not None:
-            class_name, _ = get_label_info(labels, class_id)
-        elif hasattr(result, 'names') and result.names:
-            if class_id in result.names:
-                class_name = result.names[class_id]
-        
-        # Get tracker ID if available
-        tracker_id = None
-        if tracker_ids is not None:
-            tracker_id = int(tracker_ids[i])
-        
-        # Handle masks if available
-        masks = None
-        segments = None
-        if has_masks:
-            # Store polygon format (xy) for segments
-            # Detection would normalize this anyway; doing it here too means the
-            # mask fallback below also gets plain rounded lists.
-            segments = validate_segments(result.masks.xy[i])
-            
-            # Store binary mask if available
-            if binary_masks is not None:
-                # Get the binary mask for this detection
-                mask = binary_masks[i]
-                
-                # Handle letterbox padding and resize mask to original shape
+    det_masks = None
+    det_segments = None
+    if has_masks:
+        det_segments = [validate_segments(poly) for poly in result.masks.xy]
+        if hasattr(result.masks, 'data'):
+            binary_masks = result.masks.data.cpu().numpy()
+            orig_shape = getattr(result.masks, 'orig_shape', None) or getattr(result, 'orig_shape', None)
+            det_masks = []
+            for mask in binary_masks:
                 if orig_shape is not None and mask.shape[:2] != orig_shape:
-                    # YOLO uses letterboxing: it pads to square then resizes
-                    # We need to remove padding and resize to original dimensions
-                    mask_h, mask_w = mask.shape[:2]  # Should be 640x640
-                    orig_h, orig_w = orig_shape  # Original image dimensions
-                    
-                    # Calculate the scale and padding used by YOLO
+                    # YOLO uses letterboxing: pad to square then resize; remove padding first.
+                    mask_h, mask_w = mask.shape[:2]
+                    orig_h, orig_w = orig_shape
                     scale = min(mask_h / orig_h, mask_w / orig_w)
                     new_h, new_w = int(orig_h * scale), int(orig_w * scale)
-                    
-                    # Calculate padding
                     pad_h = (mask_h - new_h) // 2
                     pad_w = (mask_w - new_w) // 2
-                    
-                    # Remove padding
                     mask = mask[pad_h:pad_h + new_h, pad_w:pad_w + new_w]
-                    
-                    # Resize to original dimensions
-                    mask = cv2.resize(mask.astype(np.uint8), 
-                                    (orig_w, orig_h),  # cv2 uses (width, height)
-                                    interpolation=cv2.INTER_NEAREST)
-                
-                mask = mask.astype(bool)
-                masks = [mask]  # Wrap in list for consistency with API
-            elif segments is not None:
-                # Fallback to polygon format if binary not available
-                masks = [segments]
+                    mask = cv2.resize(
+                        mask.astype(np.uint8),
+                        (orig_w, orig_h),
+                        interpolation=cv2.INTER_NEAREST,
+                    )
+                det_masks.append(mask.astype(bool))
+        else:
+            # Fallback to polygon format if binary masks are not available.
+            det_masks = det_segments
 
-        # Handle keypoints if available (pose estimation)
-        keypoints_list = None
-        if has_keypoints and keypoints_data is not None:
-            # keypoints_data[i] has shape (K, 3): x, y, confidence
-            _, kpt_names = get_label_info(labels, class_id)
-            keypoints_list = _build_keypoints(keypoints_data[i], kpt_names)
+    keypoints_data = None
+    if hasattr(result, 'keypoints') and result.keypoints is not None:
+        keypoints_data = result.keypoints.data.cpu().numpy()
 
-        # Create detection object
-        detection = Detection(
-            bbox=bbox,
-            masks=masks,  # Can be either binary mask or polygon coordinates
-            segments=segments,  # Always polygon coordinates
-            keypoints=keypoints_list,
-            class_id=class_id,
-            class_name=class_name,
-            confidence=confidence,
-            tracker_id=tracker_id
-        )
-        
-        detections_obj.add_detection(detection)
-
-    return detections_obj
+    return from_arrays(
+        boxes=boxes.xyxy,
+        scores=boxes.conf,
+        class_ids=boxes.cls.astype(int),
+        masks=det_masks,
+        keypoints=keypoints_data,
+        segments=det_segments,
+        tracker_ids=tracker_ids,
+        labels=effective_labels,
+    )
 
 
 def _mask_bbox(mask: np.ndarray) -> Optional[List[int]]:
@@ -742,56 +684,48 @@ def from_supervision(
 
     Explicit `labels` override `sv_detections.data['class_name']`.
     """
-    from .detections import Detections, Detection
+    from .detections import Detections
 
-    detections_obj = Detections()
-
-    # Check if input has required xyxy attribute
     if not hasattr(supervision_detections, 'xyxy'):
         raise AttributeError(
             "Input must be supervision library's sv.Detections with 'xyxy' attribute"
         )
 
-    xyxy = supervision_detections.xyxy  # shape (n, 4) numpy array
-
-    # Handle empty detections
+    xyxy = supervision_detections.xyxy
     if len(xyxy) == 0:
-        return detections_obj
+        return Detections()
 
-    # Extract optional fields from supervision detections
-    confidence = getattr(supervision_detections, 'confidence', None)  # Optional, shape (n,) or None
-    class_id = getattr(supervision_detections, 'class_id', None)  # Optional, shape (n,) or None
-    mask = getattr(supervision_detections, 'mask', None)  # Optional, list of masks or None
-    tracker_id = getattr(supervision_detections, 'tracker_id', None)  # Optional, shape (n,) or None
+    confidence = getattr(supervision_detections, 'confidence', None)
+    class_id = getattr(supervision_detections, 'class_id', None)
+    mask = getattr(supervision_detections, 'mask', None)
+    tracker_id = getattr(supervision_detections, 'tracker_id', None)
     data = getattr(supervision_detections, 'data', None)
     data_class_names = data.get('class_name') if isinstance(data, dict) else None
 
-    for i in range(len(xyxy)):
-        cid = int(class_id[i]) if class_id is not None and class_id[i] is not None else None
+    effective_labels = labels
+    if data_class_names is not None and class_id is not None:
+        merged_labels = {
+            int(cid): str(name)
+            for cid, name in zip(class_id, data_class_names)
+            if cid is not None and name is not None
+        }
+        if labels is not None:
+            merged_labels.update(build_name_index(labels))
+        effective_labels = merged_labels
 
-        # Resolve class_name: explicit labels override sv.Detections.data['class_name'].
-        # Never fabricate str(cid) when no vocabulary or name was supplied.
-        class_name, _ = get_label_info(labels, cid)
-        if class_name is None and data_class_names is not None and i < len(data_class_names):
-            raw_name = data_class_names[i]
-            if raw_name is not None:
-                class_name = str(raw_name)
+    detections_obj = from_arrays(
+        boxes=xyxy,
+        scores=confidence,
+        class_ids=class_id,
+        masks=mask,
+        tracker_ids=tracker_id,
+        labels=effective_labels,
+    )
 
-        tid = int(tracker_id[i]) if tracker_id is not None and tracker_id[i] is not None else None
-
-        detection = Detection(
-            bbox=xyxy[i].tolist(),  # Convert [x1,y1,x2,y2] numpy array to list
-            confidence=float(confidence[i]) if confidence is not None else None,
-            class_id=cid,
-            class_name=class_name,
-            tracker_id=tid,
-        )
-
-        # Handle masks if present - store as list of mask arrays
-        if mask is not None and i < len(mask) and mask[i] is not None:
-            detection.masks = [mask[i]]  # Store single mask as list element
-
-        detections_obj.add_detection(detection)
+    if data_class_names is not None and class_id is None:
+        for det, raw_name in zip(detections_obj, data_class_names):
+            if det.class_name is None and raw_name is not None:
+                det.class_name = str(raw_name)
 
     return detections_obj
 

@@ -3,6 +3,7 @@ from typing import List, Literal, Optional, Tuple, TYPE_CHECKING
 if TYPE_CHECKING:
     from ..detections import Detections
 
+import warnings
 import cv2
 import numpy as np
 from .utils import _get_adaptive_params, _meets_confidence
@@ -59,16 +60,21 @@ def keypoint_skeleton(
         connections = COCO_SKELETON
 
     # Draw skeleton for each detection
+    has_keypoints = False
+    has_named_keypoints = False
     for idx, detection in enumerate(detections):
         # Skip if no keypoints
         if detection.keypoints is None or len(detection.keypoints) == 0:
             continue
 
+        has_keypoints = True
         color = _get_color_for_prediction(detection, colors, color_by=color_by, index=idx)
 
         # Build keypoint lookup dictionary for fast access
         # Connections are named, so unnamed keypoints cannot take part in a skeleton.
         kp_dict = {kp.name: kp for kp in detection.keypoints if kp.name}
+        if kp_dict:
+            has_named_keypoints = True
 
         # Draw each connection
         for start_name, end_name in connections:
@@ -90,5 +96,14 @@ def keypoint_skeleton(
 
             # Draw connection line
             cv2.line(image, start_point, end_point, color, thickness, cv2.LINE_AA)
+
+    if has_keypoints and not has_named_keypoints:
+        warnings.warn(
+            "keypoint_skeleton drew nothing because no keypoints have names. "
+            "Pass `labels` with keypoint names to the converter "
+            "(for example, pf.from_ultralytics(results, labels=...)).",
+            UserWarning,
+            stacklevel=2,
+        )
 
     return image
