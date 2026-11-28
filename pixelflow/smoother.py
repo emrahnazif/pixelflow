@@ -1,11 +1,3 @@
-"""
-Temporal smoothing of tracked detections, using a Buffer's past and future frames.
-
-``smooth`` averages each tracked object's box over the frames around the one being smoothed,
-which removes the frame-to-frame jitter of detection boxes, and fills in an object the model
-missed in that frame when it was found before and after it.
-"""
-
 import warnings
 from collections import defaultdict
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
@@ -21,53 +13,10 @@ _Sighting = Tuple[int, Detection]
 
 
 def smooth(buffer: 'Buffer', temporal_weight_decay: float = 0.8) -> Detections:
-    """
-    Smooth the detections of the frame the buffer last returned.
+    """Temporally smooth tracked detections in `buffer`'s current frame and interpolate 1-frame gaps.
 
-    Each tracked detection's box (and confidence) becomes a weighted average of the same
-    object's boxes in the buffer: weight 1 for the frame itself, ``temporal_weight_decay`` for
-    the frames next to it, ``temporal_weight_decay ** 2`` for the ones after, and so on. An
-    object missing from the frame but found both before and after it is filled in.
-
-    Args:
-        buffer (Buffer): The buffer holding the frames' results, as ``Detections`` with
-            tracker ids. ``update`` or ``flush`` must have returned a frame.
-        temporal_weight_decay (float): Weight of each step away from the smoothed frame.
-            Range: [0.1, 1.0]. Default is 0.8.
-
-    Returns:
-        Detections: A new ``Detections`` (the buffer is never changed) holding a copy of each
-        detection of the frame, in order: tracked ones with box and confidence smoothed and
-        every other field kept (mask arrays shared), untracked ones unsmoothed. Then the
-        filled-in detections: copies of the object's nearest earlier detection, moved (box,
-        masks, outline, keypoints) by distance between its nearest detections before and
-        after, with 85% of their average confidence (None if either has none), no line
-        crossings, and ``metadata["interpolated"] = True`` and
-        ``metadata["interpolation_source"] = "buffer_smoother"``.
-
-        Without a full window (near the start and end of a video), or with a warning when no
-        detection in the buffer has a tracker id, the copies are unsmoothed; before the buffer
-        has returned a frame, the result is empty. Tracker ids are assumed unique in a frame.
-
-    Raises:
-        ValueError: If ``temporal_weight_decay`` is outside [0.1, 1.0].
-
-    Example:
-        >>> import pixelflow as pf
-        >>>
-        >>> tracker = pf.tracker.ByteTrack()
-        >>> buffer = pf.Buffer(frames=5)  # 2 past + current + 2 future
-        >>> for frame in pf.VideoReader("video.mp4"):
-        ...     results = tracker.update(model_results(frame))
-        ...     results, frame = buffer.update(results, frame)
-        ...     if frame is None:
-        ...         continue
-        ...     smoothed = pf.smooth(buffer)
-        >>> for results, frame in buffer.flush():
-        ...     smoothed = pf.smooth(buffer)  # the last frames come back unsmoothed
-
-    See Also:
-        Buffer : Temporal frame buffer for storing detection history
+    `temporal_weight_decay` in `[0.1, 1.0]` weights frames `d` steps away by `decay ** d`.
+    Returns a new `Detections` (unsmoothed when the window is incomplete or detections lack `tracker_id`).
     """
     if not 0.1 <= temporal_weight_decay <= 1.0:
         raise ValueError(
@@ -113,7 +62,6 @@ def smooth(buffer: 'Buffer', temporal_weight_decay: float = 0.8) -> Detections:
 
 
 def _copy_all(detections: Detections) -> Detections:
-    """A new ``Detections`` holding a copy of each detection (mask arrays shared)."""
     result = Detections()
     for detection in detections:
         result.add_detection(detection.copy(share_masks=True))
@@ -121,11 +69,6 @@ def _copy_all(detections: Detections) -> Detections:
 
 
 def _sightings_by_tracker_id(context: Dict) -> Dict[int, List[_Sighting]]:
-    """Every tracked detection of the buffer, grouped by tracker id, with its frame offset.
-
-    Offsets are negative for past frames (-1 is the frame just before), 0 for the smoothed
-    frame and positive for future frames.
-    """
     sightings: Dict[int, List[_Sighting]] = defaultdict(list)
     past = context['past_results']
     frames = list(enumerate(past, start=-len(past)))
@@ -139,7 +82,6 @@ def _sightings_by_tracker_id(context: Dict) -> Dict[int, List[_Sighting]]:
 
 
 def _smoothed(detection: Detection, seen: List[_Sighting], decay: float) -> Detection:
-    """A copy of ``detection`` with its box and confidence averaged over ``seen``."""
     weights = [decay ** abs(offset) for offset, _ in seen]
     total = sum(weights)
     bbox = [
@@ -155,11 +97,6 @@ def _smoothed(detection: Detection, seen: List[_Sighting], decay: float) -> Dete
 
 
 def _filled_in(seen: List[_Sighting]) -> Optional[Detection]:
-    """The detection expected in the smoothed frame between the nearest sightings around it.
-
-    The box is placed by distance: with the object at offset -2 and +1, it goes two thirds of
-    the way. Masks, outline and keypoints move with the box's center.
-    """
     before = [s for s in seen if s[0] < 0]
     after = [s for s in seen if s[0] > 0]
     if not before or not after:
