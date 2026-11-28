@@ -1,16 +1,8 @@
-"""
-Detection-Aware Transformations.
-
-Functions that transform both images and detections together, keeping coordinates synchronized.
-All functions return (image, detections) tuple except crop_around_detections.
-
-Transforms are non-destructive: the Detections passed in is never modified, and
-the returned Detections is an independent deep copy.
-"""
+"""Non-destructive detection-aware transforms; inputs are never modified."""
 
 import cv2
 import numpy as np
-from typing import Tuple, Union, Dict, List, Optional
+from typing import Dict, List, Literal, Optional, Tuple, Union
 from ..detections.detections import Detections, Detection
 from . import image as image_transforms
 from ..masks import shift_masks
@@ -26,24 +18,16 @@ __all__ = [
 
 
 def _bbox_copy(detection: Detection) -> Optional[List[float]]:
-    """A copy of the detection's box, or None, for the transform history."""
     return list(detection.bbox) if detection.bbox is not None else None
 
 
 def _record(detection: Detection, entry: Dict) -> None:
-    """Append one entry to the detection's transform history, read by inverse_transforms."""
     if detection.metadata is None:
         detection.metadata = {}
     detection.metadata.setdefault('transforms', []).append(entry)
 
 
 def _translate_detection(detection: Detection, dx: float, dy: float, canvas_shape=None) -> None:
-    """Move every geometry of a detection by ``(dx, dy)``, in place.
-
-    Raster masks are pasted onto a ``canvas_shape`` (``(height, width)``) canvas at
-    ``(dx, dy)``, or kept as they are without one. Used by ``crop_detections``, by its
-    inverse, by ``SlicedInference`` and by ``smooth`` for filled-in detections.
-    """
     if detection.bbox is not None:
         x1, y1, x2, y2 = detection.bbox
         detection.bbox = [x1 + dx, y1 + dy, x2 + dx, y2 + dy]
@@ -55,13 +39,6 @@ def _translate_detection(detection: Detection, dx: float, dy: float, canvas_shap
 
 
 def _warp_detection(detection: Detection, matrix: np.ndarray, out_size: Tuple[int, int]) -> None:
-    """Apply a 2x3 affine matrix to every geometry of a detection, in place.
-
-    The box becomes the upright envelope of its turned corners; keypoints, outlines and
-    polygon masks are moved point by point; raster masks are warped onto an ``out_size``
-    (``(height, width)``) canvas. Used by ``rotate_detections`` and by its inverse, with
-    the inverted matrix.
-    """
     apply = image_transforms._apply_affine
 
     if detection.bbox is not None:
@@ -99,41 +76,13 @@ def rotate_detections(
     image: np.ndarray,
     detections: Detections,
     angle: float,
-    center: Tuple[float, float] = None,
-    fillcolor: Tuple[int, int, int] = None,
+    center: Optional[Tuple[float, float]] = None,
+    fillcolor: Optional[Tuple[int, int, int]] = None,
     track_metadata: bool = True
 ) -> Tuple[np.ndarray, Detections]:
-    """
-    Rotate image and update detection coordinates.
+    """Rotate `image` and a deep copy of `detections` by `angle` degrees counter-clockwise.
 
-    Args:
-        image: Input image (H, W, 3) RGB format
-        detections: Detections to transform (not modified; new Detections are returned)
-        angle: Rotation angle in degrees (positive = counter-clockwise)
-        center: Rotation center (x, y). If None, uses image center.
-        fillcolor: Fill color for areas outside original image. If None, uses edge pixels.
-        track_metadata: If True, writes transform metadata to detection.metadata
-
-    Returns:
-        (rotated_image, rotated_detections) tuple
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # Rotate 45 degrees
-        rotated_img, rotated_dets = pf.transform.rotate_detections(
-            image, detections, angle=45
-        )
-        ```
-
-    Note:
-        - Rotation is performed around image center by default
-        - Uses edge pixel replication if fillcolor not specified
-        - Returns new Detections; the ones passed in are not modified
+    Records history for `inverse_transforms` when `track_metadata=True`.
     """
     h, w = image.shape[:2]
     if center is None:
@@ -172,34 +121,7 @@ def flip_horizontal_detections(
     detections: Detections,
     track_metadata: bool = True
 ) -> Tuple[np.ndarray, Detections]:
-    """
-    Flip image horizontally and update detection coordinates.
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-        detections: Detections to transform (not modified; new Detections are returned)
-        track_metadata: If True, writes transform metadata to detection.metadata
-
-    Returns:
-        (flipped_image, flipped_detections) tuple
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # Flip horizontally
-        flipped_img, flipped_dets = pf.transform.flip_horizontal_detections(
-            image, detections
-        )
-        ```
-
-    Note:
-        - Left-right mirror transformation
-        - Returns new Detections; the ones passed in are not modified
-    """
+    """Flip `image` and a deep copy of `detections` left-to-right."""
     h, w = image.shape[:2]
 
     # Flip image using image.py function
@@ -256,34 +178,7 @@ def flip_vertical_detections(
     detections: Detections,
     track_metadata: bool = True
 ) -> Tuple[np.ndarray, Detections]:
-    """
-    Flip image vertically and update detection coordinates.
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-        detections: Detections to transform (not modified; new Detections are returned)
-        track_metadata: If True, writes transform metadata to detection.metadata
-
-    Returns:
-        (flipped_image, flipped_detections) tuple
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # Flip vertically
-        flipped_img, flipped_dets = pf.transform.flip_vertical_detections(
-            image, detections
-        )
-        ```
-
-    Note:
-        - Top-bottom mirror transformation
-        - Returns new Detections; the ones passed in are not modified
-    """
+    """Flip `image` and a deep copy of `detections` top-to-bottom."""
     h, w = image.shape[:2]
 
     # Flip image using image.py function
@@ -341,37 +236,10 @@ def crop_detections(
     bbox: List[float],
     track_metadata: bool = True
 ) -> Tuple[np.ndarray, Detections]:
-    """
-    Crop image to bounding box and update detection coordinates.
+    """Crop `image` to XYXY `bbox` (clipped to image) and translate overlapping detections into crop space.
 
-    Args:
-        image: Input image (H, W, 3) RGB format
-        detections: Detections to transform
-        bbox: Crop region [x1, y1, x2, y2] in pixels
-        track_metadata: If True, writes transform metadata to detection.metadata
-
-    Returns:
-        (cropped_image, cropped_detections) tuple
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # Crop to region
-        cropped_img, cropped_dets = pf.transform.crop_detections(
-            image, detections, bbox=[100, 50, 500, 400]
-        )
-        ```
-
-    Note:
-        - The crop region is clipped to the image
-        - Detections whose box does not overlap the crop are dropped
-        - Boxes are translated to the crop's origin and cut at its edges
-        - Keypoints, segments and polygon masks are translated, not cut: all keypoints are
-          kept, so their positions in the list do not change
+    Non-overlapping detections are dropped; boxes and raster masks are clipped while
+    keypoints/segments/polygon masks are translated without dropping points.
     """
     # The image crop is clipped to the image, so the detections are measured from the
     # clipped corner too: an unclipped x1 of -50 would shift every box 50 px off.
@@ -430,39 +298,9 @@ def crop_around_detections(
     detections: Detections,
     padding: Union[float, Dict[str, float]] = 0.0
 ) -> List[np.ndarray]:
-    """
-    Crop image around each detection's bounding box.
+    """Return one cropped sub-image per detection (clipped to image bounds), leaving `detections` unchanged.
 
-    Args:
-        image: Input image (H, W, 3) RGB format
-        detections: Detections to crop around
-        padding: Padding to add around bbox
-            - Float: uniform padding as fraction of bbox shorter side
-            - Dict: {'left': 0.2, 'right': 0.2, 'top': 0.1, 'bottom': 0.1}
-
-    Returns:
-        List of cropped images, one per detection (same order as detections)
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # Crop around each detection with 20% padding
-        crops = pf.transform.crop_around_detections(image, detections, padding=0.2)
-
-        # Process each crop
-        for crop, detection in zip(crops, detections):
-            pf.save_image(f"{detection.class_name}.jpg", crop)
-        ```
-
-    Note:
-        - Detections themselves are NOT modified (coordinates stay in original space)
-        - Crop regions are clipped to image boundaries (no extension)
-        - If detection has no bbox, it is skipped
-        - No metadata tracking (detections unchanged)
+    `padding` is a fraction of the shorter bbox side, or `{'left', 'right', 'top', 'bottom'}` fractions of width/height.
     """
     crops = []
     h, w = image.shape[:2]
@@ -511,50 +349,12 @@ def crop_around_detections(
 def add_padding(
     detections: Detections,
     padding: Union[float, Dict[str, float]],
-    reference: str = 'shorter',
+    reference: Literal['shorter', 'longer', 'width', 'height'] = 'shorter',
     track_metadata: bool = True
 ) -> Detections:
-    """
-    Add padding to detection bboxes for all detections.
+    """Return a copy of `detections` with every bbox expanded by `padding` (fraction of `reference` side).
 
-    Args:
-        detections: Detections to pad (not modified; new Detections are returned)
-        padding:
-            - Float: uniform padding as fraction of reference dimension
-            - Dict: {'left': 0.2, 'right': 0.2, 'top': 0.1, 'bottom': 0.1}
-        reference: Which dimension to base percentage on
-            - 'shorter': Use shorter side (bbox width or height)
-            - 'longer': Use longer side
-            - 'width': Always use bbox width
-            - 'height': Always use bbox height
-        track_metadata: If True, writes transform metadata to detection.metadata
-
-    Returns:
-        New Detections with padded bboxes
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # 10% uniform padding based on shorter side
-        padded = pf.transform.add_padding(detections, padding=0.1, reference='shorter')
-
-        # Asymmetric padding
-        padded = pf.transform.add_padding(
-            detections,
-            padding={'left': 0.3, 'right': 0.2, 'top': 0, 'bottom': 0}
-        )
-
-        # 20% padding based on width
-        padded = pf.transform.add_padding(detections, padding=0.2, reference='width')
-        ```
-
-    Note:
-        - Operates on ALL detections in the container
-        - Padding can extend bbox beyond image boundaries
-        - Returns a new Detections; the input is left unmodified
+    `padding` may be a float or `{'left', 'right', 'top', 'bottom'}` dict; detections shrunk to empty are dropped.
     """
     # Work on a copy so the caller's Detections are never mutated.
     detections = detections.copy()

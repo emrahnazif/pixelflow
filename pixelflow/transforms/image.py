@@ -1,13 +1,6 @@
-"""
-Image-Only Transformations.
-
-All image transformation functions that don't involve detections.
-Includes both geometric operations and enhancement operations.
-"""
-
 import cv2
 import numpy as np
-from typing import Optional, Tuple, Union
+from typing import Optional, Tuple
 
 __all__ = [
     # Geometric operations
@@ -32,12 +25,6 @@ __all__ = [
 def _rotation_matrix(
     h: int, w: int, angle: float, center: Optional[Tuple[float, float]] = None
 ) -> Tuple[np.ndarray, int, int]:
-    """The 2x3 matrix ``rotate`` applies, and the size of the canvas it rotates onto.
-
-    The canvas grows so nothing is cut, and the matrix includes the shift onto it. The one
-    place this arithmetic lives: ``rotate`` and ``rotate_detections`` both call it, so an
-    image and its detections always turn by the same matrix.
-    """
     if center is None:
         center = (w / 2.0, h / 2.0)
     matrix = cv2.getRotationMatrix2D(tuple(center), angle, 1.0)
@@ -51,7 +38,6 @@ def _rotation_matrix(
 
 
 def _clip_box(bbox, h: int, w: int) -> Tuple[int, int, int, int]:
-    """``[x1, y1, x2, y2]`` clipped to an ``h`` x ``w`` image, as the ints ``crop`` slices by."""
     x1, y1, x2, y2 = bbox
     return (
         int(max(0, min(x1, w))),
@@ -62,7 +48,6 @@ def _clip_box(bbox, h: int, w: int) -> Tuple[int, int, int, int]:
 
 
 def _apply_affine(matrix: np.ndarray, points) -> list:
-    """Apply a 2x3 affine matrix to ``(x, y)`` points; return a list of ``[x, y]``."""
     coords = np.asarray(points, dtype=np.float64).reshape(-1, 1, 2)
     return cv2.transform(coords, matrix).reshape(-1, 2).tolist()
 
@@ -77,44 +62,10 @@ def resize(
     width: Optional[int] = None,
     height: Optional[int] = None
 ) -> np.ndarray:
-    """
-    Scale an image to a width or a height, keeping its aspect ratio.
+    """Scale `image` preserving aspect ratio; requires exactly one of keyword-only `width` or `height`.
 
-    Exactly one of ``width`` or ``height`` is required. The other follows from the
-    aspect ratio, which is what makes this a scale rather than a reshape -- an image's
-    shape cannot be changed by this function, only its size.
-
-    Both are keyword-only. ``resize(image, 640)`` is a ``TypeError`` rather than a
-    guess, because PixelFlow's readers and writers previously took a positional
-    ``width=`` and a silently reinterpreted axis would be worse than an error.
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-        width: Target width in pixels. Height follows.
-        height: Target height in pixels. Width follows.
-
-    Returns:
-        The scaled image, or the input array itself when it already matches.
-
-    Raises:
-        ValueError: If neither or both of width/height are given, or if the
-            target is less than 1 pixel.
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        video = pf.VideoReader("input.mp4")
-        for frame in video:
-            frame = pf.transform.resize(frame, width=640)
-        ```
-
-    Note:
-        - Interpolation is chosen, not offered: ``INTER_AREA`` when shrinking and
-          ``INTER_LINEAR`` when growing. A caller has no way to know which is right.
-        - When the image already matches, the input array is returned **unchanged and
-          uncopied**. PixelFlow's annotators draw in place, so annotating that result
-          also draws on the array you passed in. Copy first if you need both.
+    Uses `INTER_AREA` when shrinking and `INTER_LINEAR` when growing; returns `image`
+    uncopied when it already matches the requested size.
     """
     if (width is None) == (height is None):
         raise ValueError(
@@ -150,30 +101,9 @@ def rotate(
     center: Optional[Tuple[float, float]] = None,
     fillcolor: Optional[Tuple[int, int, int]] = None
 ) -> np.ndarray:
-    """
-    Rotate image around center point.
+    """Rotate `image` counter-clockwise by `angle` degrees, expanding the canvas to fit.
 
-    Args:
-        image: Input image (H, W, 3) RGB format
-        angle: Rotation angle in degrees (positive = counter-clockwise)
-        center: Rotation center (x, y). If None, uses image center.
-        fillcolor: Fill color for areas outside original image. If None, uses edge pixels.
-
-    Returns:
-        Rotated image
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        rotated = pf.transform.rotate(image, angle=45)
-        ```
-
-    Note:
-        - Uses OpenCV's getRotationMatrix2D and warpAffine
-        - Expands image to fit rotated content
-        - Edge pixels are replicated if fillcolor is None
+    Replicates edge pixels when `fillcolor` is `None`.
     """
     h, w = image.shape[:2]
     rotation_matrix, new_w, new_h = _rotation_matrix(h, w, angle, center)
@@ -199,70 +129,17 @@ def rotate(
 
 
 def flip_horizontal(image: np.ndarray) -> np.ndarray:
-    """
-    Flip image horizontally (left-right).
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-
-    Returns:
-        Horizontally flipped image
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        flipped = pf.transform.flip_horizontal(image)
-        ```
-    """
+    """Flip `image` left-to-right."""
     return cv2.flip(image, 1)
 
 
 def flip_vertical(image: np.ndarray) -> np.ndarray:
-    """
-    Flip image vertically (top-bottom).
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-
-    Returns:
-        Vertically flipped image
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        flipped = pf.transform.flip_vertical(image)
-        ```
-    """
+    """Flip `image` top-to-bottom."""
     return cv2.flip(image, 0)
 
 
 def crop(image: np.ndarray, bbox: list) -> np.ndarray:
-    """
-    Crop image to bounding box.
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-        bbox: Crop region [x1, y1, x2, y2] in pixels
-
-    Returns:
-        Cropped image
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        cropped = pf.transform.crop(image, [100, 50, 500, 400])
-        ```
-
-    Note:
-        - Coordinates are clipped to image boundaries
-        - Returns empty array if bbox is invalid
-    """
+    """Crop `image` to XYXY `bbox`, clipped to image bounds."""
     x1, y1, x2, y2 = _clip_box(bbox, *image.shape[:2])
 
     # Crop
@@ -278,29 +155,7 @@ def clahe(
     clip_limit: float = 2.0,
     tile_size: Tuple[int, int] = (8, 8)
 ) -> np.ndarray:
-    """
-    Apply CLAHE (Contrast Limited Adaptive Histogram Equalization) contrast enhancement.
-
-    Args:
-        image: Input image (H, W, 3) RGB format or (H, W) grayscale
-        clip_limit: Threshold for contrast limiting (higher = more contrast)
-        tile_size: Size of grid for histogram equalization
-
-    Returns:
-        Contrast-enhanced image in same format as input
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        enhanced = pf.transform.clahe(image, clip_limit=2.0, tile_size=(8, 8))
-        ```
-
-    Note:
-        - For color images, CLAHE is applied to L channel in LAB space
-        - For grayscale images, CLAHE is applied directly
-    """
+    """Apply CLAHE contrast enhancement (to the L channel in LAB for RGB images)."""
     clahe_obj = cv2.createCLAHE(clipLimit=clip_limit, tileGridSize=tile_size)
 
     # Check if image is grayscale or color
@@ -318,30 +173,7 @@ def to_grayscale(
     image: np.ndarray,
     keep_channels: bool = False
 ) -> np.ndarray:
-    """
-    Convert image to grayscale.
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-        keep_channels: If True, returns (H, W, 3) with same values in all channels.
-                      If False, returns (H, W) single channel.
-
-    Returns:
-        Grayscale image
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-
-        # Single channel grayscale
-        gray = pf.transform.to_grayscale(image)
-
-        # Three channel grayscale (for compatibility)
-        gray_3ch = pf.transform.to_grayscale(image, keep_channels=True)
-        ```
-    """
+    """Convert RGB `image` to `(H, W)` grayscale, or `(H, W, 3)` when `keep_channels=True`."""
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
 
     if keep_channels:
@@ -355,28 +187,7 @@ def auto_contrast(
     image: np.ndarray,
     cutoff: float = 1.0
 ) -> np.ndarray:
-    """
-    Apply automatic contrast adjustment by stretching histogram.
-
-    Args:
-        image: Input image (H, W, 3) RGB format or (H, W) grayscale
-        cutoff: Percentage of extreme pixels to ignore (0-100)
-
-    Returns:
-        Contrast-adjusted image
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        enhanced = pf.transform.auto_contrast(image, cutoff=1.0)
-        ```
-
-    Note:
-        - Similar to Photoshop's Auto Contrast
-        - cutoff=1.0 ignores 1% darkest and 1% brightest pixels
-    """
+    """Stretch per-channel histogram to `[0, 255]`, clipping `cutoff`% at both ends."""
     # Handle grayscale and color
     if len(image.shape) == 2:
         # Grayscale
@@ -420,34 +231,7 @@ def gamma_correction(
     image: np.ndarray,
     gamma: float
 ) -> np.ndarray:
-    """
-    Apply gamma correction to adjust image brightness.
-
-    Args:
-        image: Input image (H, W, 3) RGB format or (H, W) grayscale
-        gamma: Gamma value. >1 brightens, <1 darkens, =1 no change. Each pixel becomes
-            255 * (value / 255) ** (1 / gamma).
-
-    Returns:
-        Gamma-corrected image
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-
-        # Brighten
-        brightened = pf.transform.gamma_correction(image, gamma=2.0)
-
-        # Darken
-        darkened = pf.transform.gamma_correction(image, gamma=0.5)
-        ```
-
-    Note:
-        - Uses lookup table for efficiency
-        - Preserves image dtype (uint8)
-    """
+    """Apply gamma correction LUT to uint8 `image` (>1 brightens, <1 darkens)."""
     # Build lookup table
     inv_gamma = 1.0 / gamma
     lut = np.array([((i / 255.0) ** inv_gamma) * 255 for i in range(256)]).astype(np.uint8)

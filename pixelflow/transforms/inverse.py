@@ -1,10 +1,3 @@
-"""
-Automated Inverse Transformations.
-
-Automatically reverses detection transforms by reading transform history from metadata.
-Supports chained transforms with LIFO (last-in-first-out) reversal order.
-"""
-
 import warnings
 
 import cv2
@@ -21,49 +14,9 @@ def inverse_transforms(
     detections: Detections,
     clear_history: bool = True
 ) -> Detections:
-    """
-    Automatically reverse all transforms to map detections to original image space.
+    """Return a copy of `detections` with recorded `metadata['transforms']` undone in LIFO order.
 
-    Reads transform history from detection metadata and applies inverse operations
-    in reverse order (LIFO) to undo all transformations. Essential for production
-    pipelines where transforms are applied before inference and results must be
-    mapped back to original image coordinates.
-
-    Args:
-        detections: Detections with transform history in metadata['transforms']
-        clear_history: If True, clears transform history after inverse (default: True)
-
-    Returns:
-        New Detections object with coordinates in original image space
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # Apply transform chain
-        img, dets = pf.transform.rotate_detections(image, detections, 45)
-        img, dets = pf.transform.crop_detections(img, dets, [100, 50, 500, 400])
-        img, dets = pf.transform.flip_horizontal_detections(img, dets)
-
-        # Undo all of them, last first
-        restored = pf.transform.inverse_transforms(dets)
-        annotated = pf.annotate.box(image, restored)
-        ```
-
-        The history lives on the detections that went through the transforms. Results of
-        a model run on the transformed image have none, so there is nothing to invert.
-
-    Note:
-        - Transforms are reversed in LIFO order (last applied, first undone)
-        - Skips non-spatial transforms (e.g., update_bbox_from_keypoints)
-        - Returns new Detections; the ones passed in are not modified
-        - Boxes come back exactly when they were not changed between the transforms and
-          the inverse. A box changed after a rotation comes back as the upright box around
-          the turned-back box; one changed after a crop comes back cut where it was cut
-        - Clear history to prevent double-inversion if applied twice
+    Clears transform history on the copy when `clear_history=True`.
     """
     # Create deep copy to avoid modifying original
     inverse_detections = detections.copy()
@@ -115,14 +68,12 @@ def inverse_transforms(
 
 
 def _bbox_unchanged(bbox, recorded, tolerance=1e-6):
-    """Whether ``bbox`` is still the box a transform recorded as its output."""
     if bbox is None or recorded is None:
         return False
     return all(abs(a - b) <= tolerance for a, b in zip(bbox, recorded))
 
 
 def _inverse_rotate(detection, metadata):
-    """Undo a rotation by warping with the inverse of the matrix the rotation applied."""
     h, w = metadata['original_size']
     if 'matrix' in metadata:
         forward = np.array(metadata['matrix'], dtype=np.float64)
@@ -133,7 +84,6 @@ def _inverse_rotate(detection, metadata):
 
 
 def _inverse_flip_horizontal(detection, metadata):
-    """Inverse horizontal flip - flip is self-inverse."""
     original_size = metadata['original_size']
     h, w = original_size
 
@@ -171,7 +121,6 @@ def _inverse_flip_horizontal(detection, metadata):
 
 
 def _inverse_flip_vertical(detection, metadata):
-    """Inverse vertical flip - flip is self-inverse."""
     original_size = metadata['original_size']
     h, w = original_size
 
@@ -209,13 +158,11 @@ def _inverse_flip_vertical(detection, metadata):
 
 
 def _inverse_crop(detection, metadata):
-    """Inverse crop - add the crop offset back; raster masks go back to the original size."""
     x1, y1 = metadata['bbox'][0], metadata['bbox'][1]
     _translate_detection(detection, x1, y1, canvas_shape=metadata.get('original_size'))
 
 
 def _inverse_add_padding(detection, metadata):
-    """Inverse add_padding - subtract the padding, in the pixels add_padding recorded."""
     if detection.bbox is None:
         return
     pixels = metadata.get('pixels')
