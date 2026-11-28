@@ -1,4 +1,4 @@
-from typing import List, Optional, Tuple, TYPE_CHECKING
+from typing import List, Literal, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..detections import Detections
@@ -42,91 +42,12 @@ def keypoint_skeleton(
     thickness: Optional[int] = None,
     colors: Optional[List[tuple]] = None,
     min_confidence: float = 0.0,
-    color_by: str = 'class',
+    color_by: Literal['class', 'track', 'instance'] = 'class',
 ) -> np.ndarray:
-    """
-    Draw skeleton connections between keypoints.
+    """Draw skeleton lines between named keypoints in-place and return `image`.
 
-    Visualizes the structural relationships between keypoints by drawing lines
-    connecting related points. Useful for pose estimation visualization, showing
-    body structure, wing structure, or any connected landmark system.
-
-    Args:
-        image (np.ndarray): Input image to draw skeleton on (RGB format).
-                           Modified in-place with drawn skeleton lines.
-        detections (Detections): Detections object containing keypoints.
-                                Each detection may have a 'keypoints' attribute with
-                                KeyPoint objects (x, y, id, name, confidence).
-        connections (Optional[List[Tuple[str, str]]]): List of keypoint name pairs
-                                                       defining which points to connect.
-                                                       Format: [("nose", "left_eye"), ...]
-                                                       If None, uses COCO human pose skeleton.
-        thickness (Optional[int]): Line thickness for skeleton connections in pixels.
-                                  If None, automatically determined based on image size.
-        colors (Optional[List[tuple]]): List of RGB color tuples for custom colors.
-                                       Colors mapped to unique class_ids in order.
-                                       If None, uses default ColorManager colors.
-        min_confidence (float): Skip a connection unless both of its keypoints score at
-                               or above this. Default 0.0 draws every bone the model
-                               returned; the threshold is yours to choose because only
-                               you know what the score means.
-
-    Returns:
-        np.ndarray: Image with skeleton drawn. The input image is modified in-place.
-
-    Raises:
-        AttributeError: If keypoint objects lack required attributes (x, y, name).
-
-    Example:
-        >>> import cv2
-        >>> import pixelflow as pf
-        >>> from ultralytics import YOLO
-        >>>
-        >>> # Load image and run pose estimation
-        >>> image = cv2.imread("person.jpg")
-        >>> model = YOLO("yolo11n-pose.pt")
-        >>> outputs = model.predict(image)
-        >>> detections = pf.from_ultralytics(outputs)
-        >>>
-        >>> # Draw COCO skeleton (default for human pose)
-        >>> annotated = pf.annotate.keypoint_skeleton(image, detections)
-        >>>
-        >>> # Define custom connections for wing keypoints
-        >>> wing_skeleton = [
-        ...     ("p0", "p1"), ("p1", "p2"), ("p2", "p3"),
-        ...     ("p3", "p4"), ("p4", "p5"), ("p5", "p6"),
-        ...     ("p6", "p7"), ("p7", "p8"), ("p8", "p9"),
-        ...     ("p0", "p9")  # Close the loop
-        ... ]
-        >>> annotated = pf.annotate.keypoint_skeleton(
-        ...     image, detections,
-        ...     connections=wing_skeleton,
-        ...     thickness=3
-        ... )
-        >>>
-        >>> # Combine with keypoint markers for complete visualization
-        >>> annotated = pf.annotate.keypoint_skeleton(image, detections, thickness=2)
-        >>> annotated = pf.annotate.keypoint(image, detections, radius=4)
-        >>>
-        >>> # Custom styling with green skeleton
-        >>> annotated = pf.annotate.keypoint_skeleton(
-        ...     image, detections,
-        ...     thickness=3,
-        ...     colors=[(0, 255, 0)]
-        ... )
-
-    Notes:
-        - Only draws connections where both keypoints score at or above min_confidence
-        - Default connections follow COCO human pose skeleton format
-        - Missing keypoint names are skipped gracefully
-        - Input image is modified in-place for memory efficiency
-        - Line thickness automatically adapts to image size if not specified
-        - Works with any keypoint format by providing custom connections
-        - Skips detections without keypoints gracefully
-
-    See Also:
-        keypoint : Draw individual keypoint markers
-        COCO_SKELETON : Default connection pattern for human pose
+    `connections` defaults to `COCO_SKELETON`; a bone draws only when both endpoints
+    exist by name and clear `min_confidence`.
     """
     # Get adaptive thickness if not specified
     if thickness is None:

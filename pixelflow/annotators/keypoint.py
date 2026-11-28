@@ -1,4 +1,4 @@
-from typing import List, Optional, TYPE_CHECKING
+from typing import List, Literal, Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..detections import Detections
@@ -17,81 +17,12 @@ def keypoint(
     colors: Optional[List[tuple]] = None,
     show_names: bool = False,
     min_confidence: float = 0.0,
-    color_by: str = 'class',
+    color_by: Literal['class', 'track', 'instance'] = 'class',
 ) -> np.ndarray:
-    """
-    Draw keypoint markers on detected objects.
+    """Draw keypoint circles onto `image` in-place and return it.
 
-    Visualizes keypoint locations as colored circles on the image. Respects a
-    caller-chosen confidence threshold and automatically adapts marker size based on
-    image dimensions.
-    Useful for pose estimation, landmark detection, and any application involving
-    point annotations.
-
-    Args:
-        image (np.ndarray): Input image to draw keypoints on (RGB format).
-                           Modified in-place with drawn keypoint markers.
-        detections (Detections): Detections object containing keypoints.
-                                Each detection may have a 'keypoints' attribute with
-                                KeyPoint objects (x, y, id, name, confidence).
-        radius (Optional[int]): Radius of keypoint circles in pixels.
-                               If None, automatically scaled based on image size.
-        thickness (Optional[int]): Thickness of circle outline in pixels.
-                                  Use -1 for filled circles (default).
-                                  If None, defaults to -1 (filled).
-        colors (Optional[List[tuple]]): List of RGB color tuples for custom colors.
-                                       Colors mapped to unique class_ids in order.
-                                       If None, uses default ColorManager colors.
-        show_names (bool): If True, draws keypoint names as text labels next to points.
-                          Keypoints without a name are skipped. Default is False.
-        min_confidence (float): Skip keypoints scoring below this. Default 0.0 draws
-                               everything the model returned; the threshold is yours to
-                               choose because only you know what the score means.
-
-    Returns:
-        np.ndarray: Image with keypoints drawn. The input image is modified in-place.
-
-    Raises:
-        AttributeError: If keypoint objects lack required attributes (x, y).
-
-    Example:
-        >>> import cv2
-        >>> import pixelflow as pf
-        >>> from ultralytics import YOLO
-        >>>
-        >>> # Load image and run pose estimation
-        >>> image = cv2.imread("person.jpg")
-        >>> model = YOLO("yolo11n-pose.pt")
-        >>> outputs = model.predict(image)
-        >>> detections = pf.from_ultralytics(outputs)
-        >>>
-        >>> # Draw keypoints with default settings
-        >>> annotated = pf.annotate.keypoint(image, detections)
-        >>>
-        >>> # Draw with custom styling and keypoint names
-        >>> annotated = pf.annotate.keypoint(
-        ...     image, detections,
-        ...     radius=5,
-        ...     thickness=2,
-        ...     colors=[(0, 255, 0)],  # Green (RGB)
-        ...     show_names=True
-        ... )
-        >>>
-        >>> # Combine with skeleton for complete pose visualization
-        >>> annotated = pf.annotate.keypoint(image, detections, radius=4)
-        >>> annotated = pf.annotate.keypoint_skeleton(image, detections, thickness=2)
-
-    Notes:
-        - Only draws keypoints scoring at or above min_confidence
-        - Radius is automatically scaled with image size if not specified
-        - Input image is modified in-place for memory efficiency
-        - Keypoint names can be displayed for debugging or annotation purposes
-        - Works with any detection format that includes keypoint data
-        - Skips detections without keypoints gracefully
-
-    See Also:
-        keypoint_skeleton : Draw skeleton connections between keypoints
-        anchors : Draw anchor points on bounding boxes
+    Skips keypoints scoring below `min_confidence` (unscored keypoints always draw).
+    `thickness=None` draws filled circles.
     """
     # Get adaptive parameters if not specified
     if radius is None:

@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, List, Union, Optional
+from typing import TYPE_CHECKING, List, Literal, Union, Optional
 
 if TYPE_CHECKING:
     from ..detections import Detections
@@ -21,14 +21,12 @@ def label(
     text_color: tuple = (255, 255, 255),
     colors: Optional[List[tuple]] = None,
     palette: str = 'default',
-    color_by: str = 'class',
+    color_by: Literal['class', 'track', 'instance'] = 'class',
 ) -> np.ndarray:
-    """Draw text labels next to each detection box, clamped inside image bounds.
+    """Draw text labels next to each detection box in-place, clamped inside `image`.
 
-    `position` accepts `'top_left'`, `'top_center'`, `'top_right'`, `'left_center'`
-    (or `'center_left'`), `'center'`, `'right_center'` (or `'center_right'`),
-    `'bottom_left'`, `'bottom_center'`, `'bottom_right'`.
-    When `bg_color` is `None`, background color comes from `colors`/`palette` via `color_by`.
+    `texts` may be `None` (auto caption+score), a `str.format` template, or a list.
+    `position` accepts 9 anchors (`top_left`..`bottom_right`, plus `center_left`/`center_right` aliases).
     """
     assert isinstance(image, np.ndarray), "Input image must be a NumPy array."
 

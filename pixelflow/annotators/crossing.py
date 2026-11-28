@@ -21,99 +21,10 @@ def crossing(
     display_text_box: bool = True,
     text_centered: bool = True,
 ) -> np.ndarray:
-    """
-    Draw a crossing line with directional count annotations on an image.
-    
-    This function visualizes a crossing line by drawing the line itself, endpoint markers,
-    and count text labels showing in/out crossing statistics with customizable styling.
-    The annotation adapts automatically to image resolution for optimal visibility.
-    
-    Args:
-        image (np.ndarray): Input RGB image to annotate. Must be a 3-channel NumPy array
-                           with shape (height, width, 3).
-        crossing_line: Crossing object from pixelflow.crossings containing line geometry,
-                      counts, and color. Must have attributes: start, end, color,
-                      in_count, out_count.
-        thickness (Optional[int]): Line thickness in pixels. If None, uses adaptive
-                                  sizing based on image resolution. Range: [1, ∞].
-        color (Optional[Tuple[int, int, int]]): Line color as RGB tuple (0-255 each).
-                                              If None, uses crossing_line.color.
-        text_thickness (Optional[int]): Text stroke thickness in pixels. If None,
-                                       uses adaptive sizing. Range: [1, ∞].
-        text_color (Optional[Tuple[int, int, int]]): Text color as RGB tuple (0-255 each).
-                                                   Default is white (255, 255, 255).
-        text_scale (Optional[float]): Text scale factor. If None, uses adaptive sizing.
-                                     Range: (0, ∞). Default ~0.5.
-        text_offset (Optional[int]): Distance between text labels in pixels. If None,
-                                    uses adaptive sizing. Range: [1, ∞]. Default ~20.
-        text_padding (Optional[int]): Padding around text background in pixels.
-                                     If None, uses adaptive sizing. Range: [0, ∞].
-        custom_in_text (Optional[str]): Custom label for inward crossing count.
-                                       Default is "in".
-        custom_out_text (Optional[str]): Custom label for outward crossing count.
-                                        Default is "out".
-        display_in_count (bool): Whether to display the inward crossing count.
-                                Default is True.
-        display_out_count (bool): Whether to display the outward crossing count.
-                                 Default is True.
-        display_text_box (bool): Whether to draw colored background behind text.
-                                Default is True.
-        text_centered (bool): Whether to center text on the line. If False,
-                             positions text near the end point. Default is True.
-        
-    Returns:
-        np.ndarray: The input image with crossing line and count annotations drawn.
-                   Same shape and dtype as input image. Image is modified in-place.
-    
-    Raises:
-        AssertionError: If image is not a NumPy array.
-        AttributeError: If crossing_line lacks required attributes (start, end,
-                       color, in_count, out_count).
-        
-    Example:
-        >>> import cv2
-        >>> import pixelflow as pf
-        >>> 
-        >>> # Load image and set up tracking system
-        >>> image = cv2.imread("traffic.jpg")
-        >>> crossings_manager = pf.Crossings()
-        >>> crossing_line = crossings_manager.add_crossing(
-        ...     start=(100, 300), end=(500, 300), name="Street Line"
-        ... )
-        >>> 
-        >>> # Basic crossing annotation
-        >>> annotated = pf.annotate.crossing(image, crossing_line)
-        >>> 
-        >>> # Custom styling with thick line and green text
-        >>> annotated = pf.annotate.crossing(
-        ...     image, crossing_line,
-        ...     thickness=5, text_color=(0, 255, 0)
-        ... )
-        >>> 
-        >>> # Custom labels without text backgrounds
-        >>> annotated = pf.annotate.crossing(
-        ...     image, crossing_line,
-        ...     custom_in_text="Entered", custom_out_text="Exited",
-        ...     display_text_box=False
-        ... )
-        >>> 
-        >>> # Show only outward count with right-aligned text
-        >>> annotated = pf.annotate.crossing(
-        ...     image, crossing_line,
-        ...     display_in_count=False, text_centered=False
-        ... )
-    
-    Notes:
-        - All None parameters are automatically replaced with adaptive values based
-          on image resolution using _get_adaptive_params()
-        - The line is drawn with anti-aliasing (cv2.LINE_AA) for smooth appearance
-        - Endpoint markers are drawn as filled circles to clearly indicate line direction
-        - Text backgrounds use the same color as the crossing line for visual consistency
-        - When both counts are displayed, they are vertically offset from the line center
-        - The function modifies the input image in-place and returns it for convenience
-        
-    See Also:
-        crossings : Convenience function for annotating multiple crossing lines
+    """Draw a crossing line, endpoint markers, and in/out counts in-place and return `image`.
+
+    Omitted sizing parameters adapt to image resolution; `color` defaults to
+    `crossing_line.color` and `text_color` to white.
     """
     assert isinstance(image, np.ndarray), "Input image must be a NumPy array."
 

@@ -1,12 +1,4 @@
-"""
-PixelFlow Annotators Module
-
-Provides high-level annotation functions for computer vision visualizations.
-All functions follow a consistent API pattern: func(image, results, **kwargs) -> image
-
-This module uses a functional approach for simplicity and performance,
-allowing easy chaining of annotation operations.
-"""
+"""Annotation functions following `func(image, results, **kwargs) -> image` (in-place)."""
 
 # Import implemented annotator functions
 from .anchors import anchors

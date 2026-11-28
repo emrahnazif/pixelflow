@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Literal, Optional, Tuple, Union
 
 if TYPE_CHECKING:
     from ..classifications import Classifications
@@ -10,58 +10,19 @@ from ..colors import _get_color_for_prediction
 from .utils import _caption_with_score, _get_adaptive_params
 
 
-def classification(image: np.ndarray,
-                   classifications: 'Classifications',
-                   top_k: int = 1,
-                   position: str = 'top_left',
-                   font_scale: Optional[float] = None,
-                   text_color: Union[tuple, str] = (255, 255, 255),
-                   bg_color: Optional[tuple] = None,
-                   padding: Optional[int] = None) -> np.ndarray:
-    """
-    Draw a classification result as a stacked panel in a corner of the image.
+def classification(
+    image: np.ndarray,
+    classifications: 'Classifications',
+    top_k: int = 1,
+    position: Literal['top_left', 'top_right', 'bottom_left', 'bottom_right'] = 'top_left',
+    font_scale: Optional[float] = None,
+    text_color: Union[tuple, str] = (255, 255, 255),
+    bg_color: Optional[tuple] = None,
+    padding: Optional[int] = None,
+) -> np.ndarray:
+    """Draw the top-k classifications as a corner panel in-place and return `image`.
 
-    A classification describes the whole image rather than a region of it, so it has
-    nowhere to anchor the way a box label does. The panel goes in a corner and lists
-    the best answers top down, one row per candidate, each row carrying its class
-    colour so several rows stay distinguishable at a glance.
-
-    Args:
-        image (np.ndarray): Image to annotate, modified in place.
-        classifications (Classifications): PixelFlow classifications object.
-        top_k (int): How many candidates to draw, best first. Default is 1.
-        position (str): Corner to draw in. One of 'top_left', 'top_right',
-                       'bottom_left', 'bottom_right'. Default is 'top_left'.
-        font_scale (Optional[float]): Font scale. Computed from image size when None.
-        text_color (Union[tuple, str]): RGB text color. Default is white.
-        bg_color (Optional[tuple]): RGB background for every row. When None each row
-                                   takes the color of its own class.
-        padding (Optional[int]): Padding in pixels inside each row. Computed from image
-                                size when None.
-
-    Returns:
-        np.ndarray: The annotated image.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> from ultralytics import YOLO
-        >>>
-        >>> model = YOLO("yolo11n-cls.pt")
-        >>> result = pf.from_ultralytics_classification(model.predict(image))
-        >>>
-        >>> # Just the answer
-        >>> annotated = pf.annotate.classification(image, result)
-        >>>
-        >>> # Top 3, bottom right
-        >>> annotated = pf.annotate.classification(image, result, top_k=3,
-        ...                                        position='bottom_right')
-
-    Notes:
-        - An empty result returns the image unchanged.
-        - A row with no class_name falls back to its class_id, which is always
-          meaningful even when no vocabulary was supplied.
-        - Rows are ranked by confidence, so the panel reads best-first regardless of
-          the order the converter produced.
+    Rows are ranked best-first; when `bg_color` is `None`, each row takes its class color.
     """
     rows = classifications.top_k(top_k)
     if len(rows) == 0:

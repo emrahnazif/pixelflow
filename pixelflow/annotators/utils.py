@@ -1,26 +1,12 @@
-"""
-Shared utilities for annotator modules.
-"""
-
 import numpy as np
 
 
 # Adaptive sizing cache and configuration
 _adaptive_cache = {}
-ADAPTIVE_SCALE_MULTIPLIER = 1.0  # Users can adjust this globally
+ADAPTIVE_SCALE_MULTIPLIER = 1.0
 
 
-def _get_adaptive_params(image):
-    """
-    Get cached adaptive parameters based on image dimensions.
-    Calculates once per unique resolution and caches for reuse.
-    
-    Args:
-        image (np.ndarray): Input image to get dimensions from
-    
-    Returns:
-        dict: Adaptive parameters for annotation sizing
-    """
+def _get_adaptive_params(image: np.ndarray) -> dict:
     shape_key = image.shape[:2]  # (height, width) as cache key
     
     if shape_key in _adaptive_cache:
@@ -48,24 +34,10 @@ def _get_adaptive_params(image):
     return params
 
 
-def _meets_confidence(keypoint, min_confidence):
-    """Whether `keypoint` clears the caller's threshold and should be drawn.
-
-    A keypoint carrying no score cannot fail a threshold, so it draws. Keeping the
-    comparison in one place stops the renderers from drifting on the boundary the way
-    the old `visibility` flag drifted between `> 0` and `> 0.5` across converters.
-    """
+def _meets_confidence(keypoint, min_confidence: float) -> bool:
     return keypoint.confidence is None or keypoint.confidence >= min_confidence
 
 
-def _caption_with_score(caption, confidence):
-    """Join a caption and its score into one label, dropping whichever is absent.
-
-    Joining the parts that exist rather than formatting both keeps a missing caption
-    from rendering as the literal "None: 0.87", and a detection carrying only a score
-    - anything from `from_sam` - still gets a label. Every annotator that writes one
-    formats it here, so the score precision and the separator cannot drift apart
-    between them.
-    """
+def _caption_with_score(caption: str | None, confidence: float | None) -> str:
     score = f"{confidence:.2f}" if confidence is not None else ''
     return ': '.join(part for part in (caption, score) if part)
