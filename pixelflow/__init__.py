@@ -52,7 +52,6 @@ _LAZY = {"tracker"}
 
 
 def __getattr__(name):
-    """Load a deferred subpackage on first access. See the note above."""
     if name in _LAZY:
         import importlib
 
@@ -63,7 +62,6 @@ def __getattr__(name):
 
 
 def __dir__():
-    """Keep the deferred subpackages visible to `dir()` and to tab completion."""
     return sorted(set(globals()) | _LAZY)
 
 

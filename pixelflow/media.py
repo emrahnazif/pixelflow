@@ -1,61 +1,4 @@
-"""
-Media handling and display utilities for PixelFlow.
-
-Provides purpose-built classes for reading video files, streaming from cameras,
-and writing video output. Includes display utilities and image loading.
-
-All image data uses **RGB** channel ordering throughout the library.
-Conversion to/from OpenCV's BGR format happens at the I/O boundary.
-
-## The contract
-
-Everything here exists to serve one loop::
-
-    video = pf.VideoReader("in.mp4")
-    writer = pf.VideoWriter("out.mp4", like=video)
-
-    for frame in video:
-        detections = pf.from_ultralytics(model(frame))
-        frame = pf.annotate.box(frame, detections)
-        writer.write(frame)
-
-Two rules follow from it, and they explain most of the decisions in this module.
-
-**A source is anything that yields RGB uint8 HxWx3 arrays.** ``VideoReader`` and
-``CameraStream`` are conveniences, not gates -- a list, a generator, or your own
-reader for the one camera that needs special handling all work identically
-everywhere else in PixelFlow.
-
-**Size is discovered, rate is declared.** The loop is allowed to change a frame's
-size -- resizing is the caller's business, and so is resizing their detections to
-match -- so ``VideoWriter`` takes its size from the first frame it is given rather
-than from the source. The loop cannot change the frame *rate*, so that has to be
-stated, and ``like=`` exists to carry it across without arithmetic.
-
-Reading and resizing are two jobs. Use ``pf.transform.resize`` for the second.
-
-## What the errors mean
-
-Reading something is a different kind of failure from being handed something, and
-the distinction is load-bearing for a service that has to turn one into a status
-code. One rule, everywhere in this module:
-
-* ``FileNotFoundError`` -- the path is not there.
-* ``IsADirectoryError`` -- the path is a directory.
-* ``ValueError`` -- what you passed is not usable: the data is not an image or a
-  video, an array is not RGB uint8 HxWx3, a frame rate is not a positive number.
-  Bad input, not a broken program: this is the 400.
-* ``TypeError`` -- the argument is not a kind of thing that could be an image.
-* ``OSError`` -- the filesystem refused, for reasons that are not about the value.
-
-A file that exists and is not what it claims to be raises ``ValueError`` whether it
-was meant to be an image or a video, so one ``except`` covers both.
-
-One honest imprecision: a live source that will not open is also ``ValueError``,
-because ``cv2.VideoCapture`` reports failure as a bare ``False`` and cannot say
-whether the URL was wrong (a bad value) or the device was busy or forbidden (not).
-Given that it cannot be distinguished, it is reported as the more common case.
-"""
+"""Media I/O and display; sole RGB↔BGR codec boundary in PixelFlow (all public arrays are RGB uint8 HxWx3)."""
 
 import io
 import math
@@ -92,12 +35,6 @@ __all__ = [
 
 
 class _Unset:
-    """Sentinel for 'argument not supplied'.
-
-    ``None`` cannot serve here: ``VideoWriter(path, fps=None)`` is a mistake worth a
-    specific message, and it is a different mistake from omitting ``fps`` entirely.
-    """
-
     def __repr__(self):
         return "<unset>"
 
@@ -117,18 +54,11 @@ _WIDTH_REMOVED = (
 
 
 def _reject_width(width, cls: str) -> None:
-    """Raise a migration error if the removed ``width=`` parameter was passed."""
     if width is not _UNSET:
         raise TypeError(_WIDTH_REMOVED.format(cls=cls))
 
 
 def _resolve_path(source: str) -> Path:
-    """Return a local Path for source. Raises if it is missing or a directory.
-
-    A directory is rejected explicitly -- ``exists()`` is true for one, so it would
-    otherwise reach ``cv2.imread``, return None, and surface as a decode error. The
-    message resolves the path because that is what reveals a bad *relative* path.
-    """
     path = Path(source)
     if path.is_dir():
         raise IsADirectoryError(f"Expected a file, got a directory: {path}")
@@ -149,21 +79,6 @@ _ALPHA_WRITABLE = frozenset({".png", ".webp", ".tif", ".tiff"})
 
 
 def _require_rgb(image, what: str = "frame", alpha: bool = False) -> None:
-    """Raise unless ``image`` is the RGB uint8 HxWx3 array this library passes around.
-
-    ``cv2.cvtColor`` accepts a 2D or 4-channel array for ``RGB2BGR`` and quietly
-    returns HxWx3, so a grayscale or RGBA array reaches an encoder as colour nonsense
-    with nothing reported. Every boundary that hands an array to OpenCV goes through
-    here, so the contract is stated once rather than per call site.
-
-    Shape, dtype and channel count are checkable. Channel *order* is not -- RGB and
-    BGR are the same bytes in a different sequence, and no inspection recovers which
-    one you have. So every array entering this library is **taken** to be RGB, at
-    every boundary, not just this one.
-
-    ``alpha=True`` also accepts RGBA uint8 HxWx4, for the encoders, which convert it
-    themselves (see ``_to_bgr``). Every other boundary takes RGB only.
-    """
     if alpha:
         expected, channels = "an RGB uint8 HxWx3 or RGBA HxWx4", (3, 4)
     else:
@@ -177,7 +92,6 @@ def _require_rgb(image, what: str = "frame", alpha: bool = False) -> None:
 
 
 def _has_alpha(image: Image.Image) -> bool:
-    """Whether a PIL image carries transparency that converting to RGB discards."""
     return image.mode in ("RGBA", "LA", "PA") or (
         image.mode == "P" and "transparency" in image.info
     )
@@ -192,15 +106,6 @@ def _warn_alpha_dropped(label: str = "", stacklevel: int = 3) -> None:
 
 
 def _warn_if_alpha_dropped(handle, label: str = "") -> None:
-    """Warn if the source carried an alpha channel that decoding discarded.
-
-    ``IMREAD_COLOR`` drops alpha without compositing, so transparent regions keep
-    whatever colour was stored beneath them -- a real loss, and worth saying once
-    rather than leaving to be discovered in the pixels.
-
-    Reading the header costs no pixels, only a parse. Callers that know the format
-    cannot carry alpha skip the call entirely; see ``_ALPHA_CAPABLE``.
-    """
     try:
         with Image.open(handle) as probe:
             had_alpha = _has_alpha(probe)
@@ -216,13 +121,6 @@ _FRAME_TIME_SLACK_MS = 0.5
 
 
 def _valid_fps(value) -> Optional[float]:
-    """Return a usable frame rate, or None.
-
-    OpenCV reports 0.0 for a rate it does not know, which is routine for cameras and
-    common for network streams, and NaN for some malformed containers. Both flow
-    happily into a VideoWriter and produce a file that will not play, so neither is
-    allowed to masquerade as a number. None forces a caller to have a policy.
-    """
     try:
         value = float(value)
     except (TypeError, ValueError):
@@ -233,13 +131,6 @@ def _valid_fps(value) -> Optional[float]:
 
 
 class _FrameSource:
-    """Shared machinery for the classes that own a ``cv2.VideoCapture``.
-
-    Everything a consumer branches on lives here with the same name and the same
-    meaning, so that swapping a file for a camera changes one line and nothing else.
-    ``is_live`` is the only fact worth branching on.
-    """
-
     # Declared here, not only in each subclass's __init__, so that the surface a
     # source must provide is visible in one place and a partial subclass answers
     # None rather than raising from inside a property.
@@ -256,51 +147,29 @@ class _FrameSource:
 
     @property
     def width(self) -> Optional[int]:
-        """Width of the frames this source yields, in pixels."""
         return self._width
 
     @property
     def height(self) -> Optional[int]:
-        """Height of the frames this source yields, in pixels."""
         return self._height
 
     @property
     def fps(self) -> Optional[float]:
-        """Rate of the frames this source *yields*, or None if unknown.
-
-        Already divided by ``stride``. Reading every 5th frame of a 25 fps file is a
-        5 fps sequence, and a writer handed 25 would produce a file that plays five
-        times too fast. Dividing here makes that mistake unconstructible rather than
-        merely catchable.
-        """
+        """Yielded frame rate (already divided by `stride`), or `None` if unknown."""
         if self._source_fps is None:
             return None
         return self._source_fps / self._stride
 
     @property
     def frames(self) -> Optional[int]:
-        """Estimated number of frames this source will yield, or None if unknown.
-
-        An estimate, deliberately named as one: several container formats derive the
-        count from duration x rate rather than storing it. Good for a progress bar.
-        Never use it to decide when to stop, or to preallocate.
-        """
+        """Estimated number of frames this source will yield (divided by `stride`), or `None`."""
         if self._source_frames is None:
             return None
         return math.ceil(self._source_frames / self._stride)
 
     @property
     def duration(self) -> Optional[float]:
-        """Length of the source in seconds, or None if unknown.
-
-        Unaffected by ``stride`` -- striding changes how many frames you look at, not
-        how much time the source covers, so this is always the source's own length.
-
-        ``frames / fps`` approximates it but does not equal it: ``frames`` rounds up
-        to count the frames you actually receive, so a source whose length is not a
-        multiple of the stride reports up to one stride more time than it has. Use
-        this property when you want the length; use ``frames`` for a progress total.
-        """
+        """Source length in seconds (unaffected by `stride`), or `None` if unknown."""
         if self._source_fps is None or self._source_frames is None:
             return None
         return self._source_frames / self._source_fps
@@ -312,28 +181,17 @@ class _FrameSource:
     # -- reading -------------------------------------------------------------
 
     def _retrieve_rgb(self) -> Optional[np.ndarray]:
-        """Convert the most recently grabbed frame to RGB. None if it cannot be."""
         ok, frame = self._cap.retrieve()
         if not ok:
             return None
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
     def _hand_out(self, frame: np.ndarray) -> np.ndarray:
-        """Record a frame's size as fact, and return it.
-
-        Container metadata and decoded reality normally agree -- OpenCV applies a
-        rotation flag to both since 4.5, so a portrait phone video reports portrait
-        dimensions. When they disagree the frame is right and the metadata is not,
-        so the facts follow the frame rather than describing an array nobody
-        received. Taking the size from every frame rather than only the first costs
-        a tuple unpack against a full-frame colour conversion on the same line, and
-        means a source that changes resolution mid-stream stays described correctly.
-        """
         self._height, self._width = frame.shape[:2]
         return frame
 
     def read(self) -> Optional[np.ndarray]:
-        """Grab a single RGB frame, ignoring ``stride``. None when the source ends."""
+        """Read a single RGB frame, ignoring `stride`, or return `None` at end-of-source."""
         if self._pending is not None:
             frame, self._pending = self._pending, None
             return frame
@@ -343,24 +201,13 @@ class _FrameSource:
         return None if frame is None else self._hand_out(frame)
 
     def _grab(self) -> bool:
-        """Decode the next frame without converting it. False when the source ends."""
         return self._cap.grab()
 
     def _keeper(self):
-        """A test, called after each grab with its index, of whether to yield that frame."""
         return lambda index: index % self._stride == 0
 
     def __iter__(self) -> Iterator[np.ndarray]:
-        """Yield RGB frames from the current position until the source ends.
-
-        Iteration does **not** rewind. Rewinding on every call made ``seek()``
-        useless -- seek then iterate returned you to frame 0 -- and is impossible for
-        a live source. Replay is ``source.seek(0)``, stated rather than implied.
-
-        With a stride, skipped frames are grabbed but never retrieved or converted.
-        Inter-frame coding means frame N is not decodable without its predecessors,
-        so they must be walked; they need not be turned into arrays.
-        """
+        """Yield RGB frames from the current position until end-of-source without rewinding."""
         index = 0
         keep = self._keeper()
 
@@ -385,12 +232,6 @@ class _FrameSource:
     # -- removed surface, kept only to explain itself -------------------------
 
     def __len__(self):
-        """Always raises. ``len()`` promised an exactness that cannot be kept.
-
-        ``frames`` is an estimate for several container formats, so ``len(list(v))``
-        could differ from ``len(v)``; and ``len()`` implies an indexable, re-iterable
-        sequence, which a decode-forward stream is not.
-        """
         raise TypeError(
             f"{type(self).__name__} has no len(): the frame count is an estimate, "
             f"not a length. Use .frames for a progress total, and iterate to count."
@@ -422,29 +263,9 @@ class _FrameSource:
 
 
 class VideoReader(_FrameSource):
-    """Read a video file frame by frame.
+    """Iterate over a video file as RGB uint8 frames, optionally strided (`stride`) or time-sampled (`rate` fps).
 
-    Args:
-        source: Path to a video file.
-        stride: Yield every Nth frame. ``fps`` and ``frames`` are divided to match,
-            so a writer built with ``like=`` stays correct.
-        start: Frame to begin at. Equivalent to ``seek(start)`` after opening.
-        rate: Yield this many frames a second instead of every Nth: the first frame of
-            every ``1/rate`` seconds, by the frames' own times, so a video whose frame rate
-            changes as it plays is sampled evenly too. ``fps`` is the rate. Not with
-            ``stride``.
-
-    After a frame is returned, ``frame_number`` and ``frame_time`` say which frame it is.
-
-    Example:
-        >>> video = pf.VideoReader("input.mp4", stride=2)
-        >>> writer = pf.VideoWriter("output.mp4", like=video)
-        >>> for frame in video:
-        ...     writer.write(frame)
-
-    Note:
-        Frames are yielded at the source's own resolution. To work at a smaller
-        size, compose: ``pf.transform.resize(frame, width=640)``.
+    After each yielded frame, `frame_number` (0-based in the file) and `frame_time` (ms) identify it.
     """
 
     def __init__(self, source: str, *, stride: int = 1, start: int = 0,
@@ -491,63 +312,37 @@ class VideoReader(_FrameSource):
 
     @property
     def fps(self) -> Optional[float]:
-        """Rate of the frames this reader yields, or None if unknown.
-
-        Divided by ``stride``. With ``rate``, the rate, capped at the source's own: an
-        upper bound for a video with parts slower than the rate, which yield every frame.
-        """
+        """Yielded frame rate (divided by `stride`, or capped `rate`), or `None` if unknown."""
         if self._rate is None:
             return super().fps
         return self._rate if self._source_fps is None else min(self._rate, self._source_fps)
 
     @property
     def frames(self) -> Optional[int]:
-        """Estimated number of frames this reader will yield, or None if unknown."""
         if self._rate is None or self.duration is None:
             return super().frames
         return min(self._source_frames, math.ceil(self.duration * self._rate))
 
     @property
     def frame_number(self) -> Optional[int]:
-        """Number in the file, from 0, of the frame last returned; None before the first.
-
-        Counts every frame of the file, whatever ``stride`` or ``rate`` is, so a result
-        can be drawn back on the original frame or read again with :meth:`read_frame`.
-        After :meth:`seek` in a video whose frame rate changes, it is only as exact as the
-        seek; :meth:`read_frame` is always exact.
-        """
+        """0-based index in the file of the last returned frame, or `None` before the first."""
         return self._frame_number
 
     @property
     def frame_time(self) -> Optional[float]:
-        """Time in the file, in milliseconds, of the frame last returned; None before the first.
-
-        The frame's own time, so it stays right when the frame rate changes. A tracker
-        takes it as ``timestamp`` (in seconds: ``frame_time / 1000``).
-        """
+        """Timestamp in milliseconds of the last returned frame, or `None` before the first."""
         return self._frame_time
 
     @property
     def codec(self) -> str:
-        """FourCC of the source stream.
-
-        Reported, not carried: a codec that decodes here is not necessarily one that
-        *encodes* here, so passing it to a writer would make whether your output
-        opens depend on what your input was.
-        """
         return self._codec
 
     def seek(self, frame_number: int) -> None:
-        """Jump to a frame. Iteration continues from there; ``seek(0)`` replays.
-
-        Fast, but it can land on another frame when the frame rate changes during the
-        video (common in phone recordings). :meth:`read_frame` is exact.
-        """
+        """Seek to `frame_number` (approximate on VFR videos; use `read_frame` for exact lookup)."""
         self._cap.set(cv2.CAP_PROP_POS_FRAMES, frame_number)
         self._next = frame_number
 
     def _grab(self) -> bool:
-        """Decode the next frame, keeping its number and its time."""
         if not self._cap.grab():
             return False
         self._next += 1
@@ -559,7 +354,6 @@ class VideoReader(_FrameSource):
         return super()._hand_out(frame)
 
     def _keeper(self):
-        """With ``rate``: keep the first frame of each 1/rate seconds, by the frames' times."""
         if self._rate is None:
             return super()._keeper()
         first, last = None, -1
@@ -579,11 +373,7 @@ class VideoReader(_FrameSource):
         return keep
 
     def timestamps(self) -> list[float]:
-        """Every frame's time in the file, in milliseconds, in order.
-
-        Decodes the whole file (without converting frames), so it takes about as long as
-        reading the video once. The reader's position is not changed.
-        """
+        """Return every frame's timestamp in milliseconds without moving this reader's position."""
         capture = cv2.VideoCapture(self._source)
         try:
             times = []
@@ -595,15 +385,7 @@ class VideoReader(_FrameSource):
         return list(times)
 
     def read_frame(self, number: int) -> np.ndarray:
-        """Frame *number* of the file as RGB, exact in a variable-rate file too.
-
-        Counts every frame from 0, whatever ``stride`` is. Iteration continues after it.
-        The first call for frame *n* decodes up to *n* to learn the frame times; later
-        calls for frames up to *n* are a seek and a few decodes.
-
-        Raises:
-            IndexError: If the file has no such frame.
-        """
+        """Return exact 0-based frame `number` as RGB (accurate on VFR videos); raises `IndexError` if missing."""
         times = self._times
         if number < 0:
             raise IndexError(f"no frame {number}: frames are counted from 0")
@@ -630,12 +412,6 @@ class VideoReader(_FrameSource):
         return self._hand_out(frame)
 
     def _seek_to_frame(self, number: int) -> bool:
-        """Grab frame *number*, whose time is known. False if the video ends first.
-
-        A seek can't be trusted to land on a frame, but the times OpenCV reports while
-        decoding are the frames' own. So seek to a moment before the target (further
-        back if the seek lands after it), then decode forward to the frame.
-        """
         target = self._times[number]
         back = 1000.0  # ms: one second covers the gap between keyframes in most files
         while True:
@@ -667,26 +443,7 @@ class VideoReader(_FrameSource):
 
 
 class CameraStream(_FrameSource):
-    """Webcams and network streams.
-
-    Presents the same facts and the same iteration contract as :class:`VideoReader`,
-    so a consumer written against one works against the other and ``is_live`` is the
-    only thing worth branching on.
-
-    Args:
-        source: Webcam index (int) or stream URL (str).
-        stride: Yield every Nth frame.
-
-    Example:
-        >>> with pf.CameraStream(0) as cam:
-        ...     for frame in cam:
-        ...         pf.display_video(frame)
-
-    Note:
-        A live source has no reliable metadata, so ``width`` and ``height`` come from
-        a frame decoded at open. ``fps`` is commonly ``None`` (devices report 0) and
-        ``frames``/``duration`` are always ``None`` -- a stream has no length.
-    """
+    """Live webcam (int index) or stream URL yielding RGB uint8 frames (`is_live=True`, `frames=None`)."""
 
     is_live = True
 
@@ -736,27 +493,9 @@ class CameraStream(_FrameSource):
 
 
 class VideoWriter:
-    """Write RGB frames to a video file.
+    """Write RGB uint8 HxWx3 frames to a video file; requires exactly one of `fps` or `like`.
 
-    Exactly one of ``fps`` or ``like`` is required. ``like`` takes the rate from a
-    source, which is the one value that has to cross from reader to writer and the
-    one that is easy to get wrong -- a strided reader yields fewer frames per second
-    than its file contains, and ``like`` carries the corrected rate.
-
-    Size is not carried. It comes from the first frame written, because the loop
-    between reader and writer is allowed to change it.
-
-    Args:
-        output_path: Path to the output video file.
-        fps: Frames per second. Must be positive and finite.
-        like: A source to take the frame rate from (anything with an ``fps``).
-        codec: FourCC codec string. Default ``'mp4v'``.
-
-    Example:
-        >>> video = pf.VideoReader("input.mp4", stride=2)
-        >>> with pf.VideoWriter("output.mp4", like=video) as writer:
-        ...     for frame in video:
-        ...         writer.write(frame)
+    Frame resolution is inferred from the first frame written; subsequent frames must match.
     """
 
     def __init__(self, output_path: str, fps=_UNSET, codec: str = "mp4v", *,
@@ -827,12 +566,7 @@ class VideoWriter:
     # -- write ---------------------------------------------------------------
 
     def write(self, frame: np.ndarray) -> None:
-        """Write one RGB frame. The file's resolution is set by the first one.
-
-        Raises:
-            ValueError: If the frame is not RGB uint8 HxWx3, or if its size differs
-                from the frame that opened the file.
-        """
+        """Write one RGB uint8 HxWx3 frame; raises `ValueError` on wrong format or mismatched size."""
         _require_rgb(frame)
         height, width = frame.shape[:2]
 
@@ -892,71 +626,15 @@ class VideoWriter:
 
 def read_video(source: str, *, stride: int = 1, start: int = 0,
                rate: Optional[float] = None, width=_UNSET) -> "VideoReader":
-    """Open a video file for frame-by-frame reading.
-
-    Args:
-        source: Path to a video file.
-        stride: Yield every Nth frame.
-        start: Frame to begin at.
-        rate: Yield this many frames a second instead, by the frames' own times.
-
-    Returns:
-        A VideoReader instance.
-    """
+    """Open a video file and return a `VideoReader`."""
     _reject_width(width, "read_video")
     return VideoReader(source, stride=stride, start=start, rate=rate)
 
 
 def read_image(source, width=_UNSET) -> np.ndarray:
-    """Return an RGB image from a path, an encoded buffer, or an array.
+    """Decode a path, encoded bytes buffer, or validated RGB array into an RGB uint8 HxWx3 array.
 
-    Channel order is established at decode and invisible afterwards, so there has
-    to be exactly one decoder. This is it: anything that can become a PixelFlow
-    image comes through here, and everything that leaves is RGB ``uint8`` HxWx3.
-
-    Args:
-        source: One of --
-
-            * ``str`` or ``Path`` -- a file on disk, decoded.
-            * ``bytes``, ``bytearray`` or ``memoryview`` -- an encoded image, as an
-              HTTP upload or a database blob gives it to you. Decoded in memory.
-            * ``np.ndarray`` -- already pixels. Checked and returned unchanged.
-
-    Returns:
-        RGB uint8 array of shape (H, W, 3), always -- grayscale is expanded to
-        three channels and any alpha channel is dropped, so that the result can go
-        straight into the rest of PixelFlow.
-
-    Raises:
-        FileNotFoundError: If a path does not exist.
-        IsADirectoryError: If a path is a directory.
-        ValueError: If the data cannot be decoded, or an array is not RGB uint8
-            HxWx3. Undecodable input is a bad *value*, not a runtime failure, which
-            is what lets an HTTP layer turn it into a 400 without widening its
-            catch.
-        TypeError: If ``source`` is some other type.
-
-    Note:
-        **EXIF orientation is applied**, for a path and for a buffer alike -- they
-        go through the same flag, so the same image does not come back rotated
-        differently depending on which one you passed. A photo tagged as rotated is
-        returned the way a viewer would show it, which matches what ``VideoReader``
-        does with a rotated video and is what a model needs to produce upright
-        coordinates. If annotations for an image were made against un-rotated pixels
-        by a tool that ignores EXIF, their coordinates will not line up with this
-        array -- the one case where the difference is visible, and worth checking
-        before blaming the model.
-
-        **An array is trusted, not verified.** This function decodes a path or a
-        buffer, so it *knows* those results are RGB. An array's shape, dtype and
-        channel count are checked, but channel *order* cannot be recovered from
-        pixels -- so an array is taken to be RGB already and returned as given. If
-        it came from ``cv2.imread`` it is BGR: pass the path instead and let this
-        function decode it, which is what it is for.
-
-        A URL is not a source. Reading a file must not make a network request --
-        see the 0.4.0 note on why ``pf.assets`` was removed. Fetch it yourself and
-        pass the bytes.
+    Applies EXIF orientation; expands grayscale to 3 channels and drops alpha with a warning.
     """
     _reject_width(width, "read_image")
 
@@ -1004,11 +682,6 @@ def read_image(source, width=_UNSET) -> np.ndarray:
 
 
 def _to_bgr(image, suffix: str) -> np.ndarray:
-    """Check an RGB or RGBA image against *suffix* and convert it for OpenCV.
-
-    RGBA is refused for a format outside ``_ALPHA_WRITABLE`` rather than flattened,
-    which would mean choosing a background colour for the caller.
-    """
     _require_rgb(image, "image", alpha=True)
     if image.shape[2] == 3:
         return cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
@@ -1022,7 +695,6 @@ def _to_bgr(image, suffix: str) -> np.ndarray:
 
 
 def _imencode(bgr: np.ndarray, suffix: str) -> bytes:
-    """``cv2.imencode``, with an unknown format raised as a ValueError."""
     try:
         success, buffer = cv2.imencode(suffix, bgr)
     except cv2.error as error:
@@ -1035,50 +707,18 @@ def _imencode(bgr: np.ndarray, suffix: str) -> bytes:
 
 
 def encode_image(image: np.ndarray, extension: str = ".png") -> bytes:
-    """Encode an RGB or RGBA image to bytes, for an HTTP response or a blob.
+    """Encode an RGB (HxWx3) or RGBA (HxWx4) uint8 array to bytes.
 
-    The mirror of ``read_image``'s buffer branch, and it exists for the same reason:
-    channel order is established at the codec boundary, so there has to be one
-    encoder. Hand-rolling ``cv2.imencode`` means hand-rolling the RGB-to-BGR step
-    that goes with it, and that is the step that gets forgotten.
-
-    Args:
-        image: RGB uint8 array of shape (H, W, 3), or RGBA (H, W, 4), such as a
-            cut-out from background removal.
-        extension: Container/format extension, with or without the dot. An RGBA
-            image needs one that keeps transparency: ``.png``, ``.webp``, ``.tif`` or
-            ``.tiff``. WebP does not keep the colour of fully transparent pixels.
-
-    Returns:
-        The encoded bytes.
-
-    Raises:
-        ValueError: If the image is not RGB or RGBA uint8, an RGBA image is given a
-            format without transparency (such as ``.jpg``), or OpenCV cannot encode
-            the requested format.
-
-    Example:
-        >>> payload = pf.encode_image(frame, ".jpg")
-        >>> return Response(payload, media_type="image/jpeg")
+    RGBA requires a transparency-capable format (`.png`, `.webp`, `.tif`, `.tiff`).
     """
     suffix = extension if extension.startswith(".") else f".{extension}"
     return _imencode(_to_bgr(image, suffix), suffix)
 
 
 def save_image(path: str, image: np.ndarray) -> None:
-    """Save an RGB or RGBA numpy array to an image file.
+    """Write an RGB (HxWx3) or RGBA (HxWx4) uint8 array to `path` (format from file extension).
 
-    Args:
-        path: Output file path (extension determines format).
-        image: RGB uint8 array (H, W, 3), or RGBA (H, W, 4) for a format that keeps
-            transparency: ``.png``, ``.webp``, ``.tif`` or ``.tiff``.
-
-    Raises:
-        NotADirectoryError: If the parent directory does not exist.
-        ValueError: If the image is not RGB or RGBA uint8, an RGBA image is given a
-            format without transparency (such as ``.jpg``), or the extension is
-            missing or not one OpenCV can write.
-        OSError: If the file cannot be written for any other reason.
+    RGBA requires `.png`, `.webp`, `.tif`, or `.tiff`.
     """
     # Checked first, so a bad image is reported before a bad path, as it always was.
     _require_rgb(image, "image", alpha=True)
@@ -1115,7 +755,6 @@ def save_image(path: str, image: np.ndarray) -> None:
 # ---------------------------------------------------------------------------
 
 def _show(image: np.ndarray, window_name: str, width: Optional[int]) -> None:
-    """Shrink for display if asked, convert to BGR, and show. Never mutates input."""
     if width is not None:
         image = resize(image, width=width)
     cv2.imshow(window_name, cv2.cvtColor(image, cv2.COLOR_RGB2BGR))
@@ -1124,28 +763,7 @@ def _show(image: np.ndarray, window_name: str, width: Optional[int]) -> None:
 def display_video(frame: np.ndarray, window_name: str = "PixelFlow",
                   wait_key: int = 1, width: Optional[int] = None,
                   quit_key: Optional[int] = ord('q')) -> Optional[int]:
-    """Display a frame in a video loop (non-blocking).
-
-    Args:
-        frame: RGB numpy array to display.
-        window_name: Name of the display window. Default "PixelFlow".
-        wait_key: Milliseconds to wait for key press. Default 1.
-        width: Optional display width. Shrinks what is shown, nothing else.
-        quit_key: Key code that triggers DisplayExit. Default ``ord('q')``.
-            Set to ``None`` to disable auto-quit.
-
-    Returns:
-        The key code (int) if a key was pressed, otherwise None.
-
-    Raises:
-        DisplayExit: When the quit key is pressed.
-
-    Note:
-        ``width`` survives here, where it was removed from the readers and the
-        writer, because a display is the end of the line. Shrinking a 4K frame to
-        fit a laptop screen cannot affect anything downstream -- there is no
-        downstream. The array you passed in is not modified.
-    """
+    """Display an RGB frame non-blockingly; return key code or `None`, raising `DisplayExit` on `quit_key`."""
     _show(frame, window_name, width)
     key = cv2.waitKey(wait_key) & 0xFF
     if key == 255:
@@ -1158,16 +776,7 @@ def display_video(frame: np.ndarray, window_name: str = "PixelFlow",
 
 def display_image(image: np.ndarray, window_name: str = "PixelFlow",
                   width: Optional[int] = None) -> int:
-    """Display an image and wait for any key press to close.
-
-    Args:
-        image: RGB numpy array to display.
-        window_name: Name of the display window. Default "PixelFlow".
-        width: Optional display width. Shrinks what is shown, nothing else.
-
-    Returns:
-        The key code pressed to dismiss the window.
-    """
+    """Display an RGB image until any key is pressed, then close the window and return the key code."""
     _show(image, window_name, width)
     key = cv2.waitKey(0) & 0xFF
     cv2.destroyWindow(window_name)
@@ -1184,18 +793,12 @@ def close_display() -> None:
 # ---------------------------------------------------------------------------
 
 def to_pil(image: np.ndarray) -> Image.Image:
-    """Convert an RGB numpy array to a PIL Image."""
+    """Convert an RGB NumPy array to a PIL Image."""
     return Image.fromarray(image)
 
 
 def from_pil(image: Image.Image) -> np.ndarray:
-    """Convert a PIL Image to an RGB uint8 HxWx3 array.
-
-    Every mode is converted to RGB, as ``read_image`` does for files: grayscale gains three
-    channels, palette images are expanded, and an alpha channel is dropped with a warning.
-    Returning ``np.array(image)`` as it was gave 4 channels for RGBA and 2 dimensions for
-    grayscale, which the rest of PixelFlow does not take.
-    """
+    """Convert a PIL Image of any mode to an RGB uint8 HxWx3 array (dropping alpha with a warning)."""
     if image.mode == "RGB":
         return np.array(image)
     if _has_alpha(image):

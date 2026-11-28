@@ -1,27 +1,8 @@
-"""Class name resolution, shared by every result type.
-
-A model emits class *ids*; the names for those ids are metadata that has to come
-from somewhere - the checkpoint, or the caller. Detections and Classifications
-both need that lookup, and the three formats a caller may supply it in are the
-same either way, so the rule lives here rather than once per package. Where a
-name cannot be found the id is carried and the name stays None: a name is never
-invented.
-"""
-
 __all__ = ["get_label_info", "build_name_index"]
 
 
 def get_label_info(labels, class_id):
-    """Extract class name and keypoint names from various label formats.
-
-    Supports:
-        List[str]      — ["person", "car"] — index = class_id
-        Dict[int, str] — {0: "person", 1: "car"} — key = class_id
-        List[dict]     — [{"id": 0, "name": "person", "keypoints": [...]}] — search by "id" field
-
-    Returns:
-        tuple: (class_name, kp_names) where kp_names is List[str] or None.
-    """
+    """Resolve `(class_name, kp_names)` for `class_id` from `list[str]`, `dict[int, str]`, or `list[dict]`."""
     if labels is None or class_id is None:
         return None, None
 
@@ -46,15 +27,7 @@ def get_label_info(labels, class_id):
 
 
 def build_name_index(labels):
-    """Return an ``{id: name}`` mapping for `labels`, or None when there is nothing to map.
-
-    `get_label_info` answers for one id at a time, which is right where a converter
-    handles a handful of instances. A classifier scores every class it knows - 1000 for
-    an ImageNet head - and the ``List[dict]`` format scans linearly per lookup, so asking
-    it once per row is quadratic. Building the map once is not.
-
-    Accepts the same three formats and resolves to the same answers, None included.
-    """
+    """Build an `{id: name}` dict from `list[str]`, `dict[int, str]`, or `list[dict]`, or return `None`."""
     if labels is None:
         return None
 

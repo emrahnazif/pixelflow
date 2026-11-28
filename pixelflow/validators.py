@@ -1,11 +1,3 @@
-"""Validation and precision policy for the values a Detection stores.
-
-Every pixel coordinate pixelflow keeps - bounding boxes, keypoints and polygon
-vertices - rounds to the same precision here, so no single converter or
-transform gets to pick its own. Malformed geometry degrades to None for the
-Optional fields; see round_coord for why a KeyPoint raises instead.
-"""
-
 import math
 
 import numpy as np
@@ -21,18 +13,8 @@ COORD_DECIMALS = 2
 CONFIDENCE_DECIMALS = 3
 
 
-def round_coord(value):
-    """
-    Round one pixel coordinate to ``COORD_DECIMALS`` places.
-
-    Bounding boxes, keypoints and polygon vertices all measure the same thing,
-    so they all round here rather than each picking their own precision.
-
-    Raises on anything that is not a finite number: NaN and ±inf poison IoU
-    maths silently, and strict JSON encoders refuse to serialize them. What to
-    do about that is the caller's to decide - validate_bbox degrades to None,
-    KeyPoint lets it propagate.
-    """
+def round_coord(value) -> float:
+    """Round a finite pixel coordinate to `COORD_DECIMALS` places; raise `ValueError` on NaN/inf."""
     coord = float(value)
     if not math.isfinite(coord):
         raise ValueError(f"pixel coordinate must be finite, got {value!r}")
@@ -40,16 +22,7 @@ def round_coord(value):
 
 
 def validate_bbox(bbox):
-    """
-    Ensure that bbox contains exactly 4 finite coordinates.
-    If bbox is not valid, return None.
-
-    Coordinates come back as floats at the shared pixel precision, matching the
-    ``List[float]`` that Detection declares.
-
-    Accepts any 4-element sequence — list, tuple, or numpy array — since
-    framework converters routinely hand back numpy rows.
-    """
+    """Validate and round a 4-element XYXY box with positive area, or return `None`."""
     # str/bytes are sequences too, but never a valid bbox.
     if isinstance(bbox, (str, bytes)):
         return None
@@ -75,22 +48,7 @@ def validate_bbox(bbox):
 
 
 def validate_segments(segments):
-    """
-    Normalize one polygon to a list of ``[x, y]`` points at the shared precision.
-    If the polygon is not valid, return None.
-
-    Converters hand polygons over in whichever shape their framework used - an
-    ``(N, 2)`` numpy array, a list of tuples, a list of lists. Settling on one
-    shape here is what lets every caller that moves a polygon write a single
-    comprehension instead of branching on how it arrived.
-
-    Rounding here also keeps float32 vertices from reaching ``tolist()``, where
-    the nearest float32 to 10.7 prints as 10.699999809265137.
-
-    One polygon, not several: an instance split by occlusion keeps its extra
-    parts in ``masks``, and a nested list of polygons is rejected rather than
-    flattened. If that ever needs to change, this is the function to change.
-    """
+    """Normalize a single `(N, 2)` polygon of finite points to `[[x, y], ...]` at `COORD_DECIMALS`, or `None`."""
     if segments is None:
         return None
 
@@ -109,17 +67,8 @@ def validate_segments(segments):
     return points.round(COORD_DECIMALS).tolist()
 
 
-def round_to_decimal(value, decimals=CONFIDENCE_DECIMALS):
-    """
-    Rounds the given value to the specified number of decimal places.
-
-    Args:
-        value (float or None): The value to be rounded.
-        decimals (int): The number of decimal places (default CONFIDENCE_DECIMALS).
-
-    Returns:
-        float or None: The rounded value or None if the input is None.
-    """
+def round_to_decimal(value, decimals: int = CONFIDENCE_DECIMALS):
+    """Round `value` to `decimals` places, passing `None` through."""
     if value is not None:
         return round(float(value), decimals)
     return None

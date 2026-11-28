@@ -88,7 +88,6 @@ def _get_color_for_prediction(
     color_by='class',
     index=0,
 ):
-    """Assign an RGB color tuple to a prediction by `'class'`, `'track'`, or `'instance'`."""
     active = colors_override if colors_override else PALETTES.get(palette, DEFAULT_PALETTE)
 
     if color_by == 'instance':
@@ -113,12 +112,6 @@ def _get_color_for_prediction(
 
 
 def _color_for_id(key) -> tuple:
-    """A distinct, stable RGB color for an id such as a zone or line id.
-
-    Integer ids step the hue by the golden ratio, so ids 0, 1, 2... get well-separated
-    colors; other ids go through a stable checksum (Python's ``hash`` of a string changes
-    between runs).
-    """
     import colorsys
     import zlib
     seed = key if isinstance(key, int) else zlib.crc32(str(key).encode())
