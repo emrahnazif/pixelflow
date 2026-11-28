@@ -13,28 +13,18 @@ from .anchors import anchors
 from .blur import blur
 from .box import box
 from .classification import classification
-from .label import label
 from .crossing import crossings
+from .filled_box import filled_box
+from .keypoint import keypoint
+from .keypoint_skeleton import keypoint_skeleton
+from .label import label
 from .mask import mask
 from .oval import oval
 from .pixelate import pixelate
 from .polygon import polygon
 from .zones import zones
 
-# TODO: Import these once implemented
-from .filled_box import filled_box
-# from .dot import dot
-from .fps_counter import fps_counter
-from .grid_overlay import grid_overlay
-# from .heatmap import heatmap
-from .keypoint import keypoint
-from .keypoint_skeleton import keypoint_skeleton
-# from .motion_dots import motion_dots
-# from .motion_trails import motion_trails
-# from .scale_bar import scale_bar
-
-# Import utility functions if needed externally
-from .utils import _get_adaptive_params, ADAPTIVE_SCALE_MULTIPLIER
+from .utils import _get_adaptive_params
 
 
 # Define public API
@@ -44,7 +34,6 @@ __all__ = [
     'box',
     'classification',
     'filled_box',
-    'grid_overlay',
     'label',
     'mask',
     'keypoint',
@@ -61,7 +50,4 @@ __all__ = [
     # Zone annotators
     'zones',
     'crossings',
-
-    # Overlay annotators
-    'fps_counter',
 ]

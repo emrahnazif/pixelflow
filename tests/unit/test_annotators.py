@@ -373,38 +373,6 @@ class TestKeypointAnnotators:
 
 
 # ============================================================================
-# Overlays that ignore detections
-# ============================================================================
-
-class TestOverlays:
-
-    def test_grid_overlay_draws_inside_the_detection(self):
-        """The grid subdivides each detection's box, not the whole frame."""
-        before = canvas()
-        after = pf.annotate.grid_overlay(before.copy(), detections([BOX]))
-        assert marked(before, after) > 0
-
-    def test_grid_overlay_ignores_empty_detections(self):
-        before = canvas()
-        assert np.array_equal(
-            pf.annotate.grid_overlay(before.copy(), pf.Detections()), before)
-
-    def test_grid_size_changes_line_count(self):
-        """A denser grid marks more pixels."""
-        before = canvas()
-        coarse = marked(before, pf.annotate.grid_overlay(before.copy(), detections([BOX]),
-                                                         grid_size=(2, 2)))
-        fine = marked(before, pf.annotate.grid_overlay(before.copy(), detections([BOX]),
-                                                       grid_size=(10, 10)))
-        assert fine > coarse
-
-    def test_fps_counter_draws_text(self):
-        before = canvas()
-        after = pf.annotate.fps_counter(before.copy(), pf.Detections())
-        assert marked(before, after) > 0
-
-
-# ============================================================================
 # crossings -- takes a Crossings manager, not Detections
 # ============================================================================
 

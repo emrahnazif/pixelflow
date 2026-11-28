@@ -21,12 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`SlicedInference` NMM box merging preserves every detection field** (including `inference_id`, `tracker_id`, `labels`, `zones` and timing) without sharing mutable lists or metadata.
 - **`Crossing.minimum_distance` now checks movement on an object's first crossing too** (it previously only recorded positions once a crossing triggered), and `Crossings.update` resets `detection.line_crossings` per call so repeated calls do not duplicate events.
 - **`pf.annotate.label` keeps labels inside the image bounds** (a `top_left` label on a box at `y = 0` is no longer clipped off the top) and scales text stroke thickness with image size.
-- **`pf.annotate.filled_box`, `grid_overlay` and `zones` now blend inside each shape's bounding rectangle** instead of copying the full frame for every box or zone, and `filled_box` and `grid_overlay` are listed in `pixelflow.annotators.__all__`.
+- **`pf.annotate.filled_box` and `zones` now blend inside each shape's bounding rectangle** instead of copying the full frame for every box or zone, and `filled_box` is listed in `pixelflow.annotators.__all__`.
 - **Point-only zone strategies skip allocating a Shapely `box` per detection**, avoiding unnecessary geometry work on every frame.
 
 ### Removed
 
 - **Removed dead `Detections.show()`, `Detections.to_json_with_metrics()`, and unused `Detection.labels`.** `show()` was a no-op, `to_json_with_metrics()` was identical to `to_json()`, and `labels` was unused across converters, filters and annotators (`metadata` holds custom per-detection attributes).
+- **Removed `pf.annotate.fps_counter`, `pf.annotate.grid_overlay`, the broken `pf.annotate.ADAPTIVE_SCALE_MULTIPLIER` re-export, and five empty annotator stub files** (`dot`, `heatmap`, `motion_dots`, `motion_trails`, `scale_bar`). `fps_counter` used process-global state with an unused `detections` parameter; `grid_overlay` was a niche prototype; `ADAPTIVE_SCALE_MULTIPLIER` was a value copy that had no effect.
 
 ## [0.11.0] - 2026-11-21
 

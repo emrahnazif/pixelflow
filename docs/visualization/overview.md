@@ -89,5 +89,3 @@ image = pf.annotate.box(image, detections, colors=[(255, 0, 0)])  # everything r
 | [`pixelate`](/docs/visualization/pixelate.md) | each box pixelated | boxes |
 | [`zones`](/docs/visualization/zones.md) | zones and their counts | `Zones` |
 | [`crossings`](/docs/visualization/crossings.md) | lines and their in/out counts | `Crossings` |
-| [`grid_overlay`](/docs/visualization/grid-overlay.md) | a grid inside each box | boxes |
-| [`fps_counter`](/docs/visualization/fps-counter.md) | frames per second | a video loop |
