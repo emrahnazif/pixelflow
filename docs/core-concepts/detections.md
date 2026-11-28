@@ -118,6 +118,9 @@ default 1.5) to trade outline detail for fewer points.
   interchange.
 - `detections.copy()` returns an independent copy (pass `share_masks=True` when you only change
   non-mask fields and want to avoid duplicating full-frame mask arrays).
+- `detection.translate(dx, dy)` and `detections.translate(dx, dy, canvas_shape=None)` shift boxes,
+  keypoints, outlines and masks in place (useful when mapping crop or tile coordinates back onto a
+  full image).
 - `to_dict()` and `to_json()` turn the detections into plain data. See
   [Saving results](/docs/core-concepts/saving-results.md).
 

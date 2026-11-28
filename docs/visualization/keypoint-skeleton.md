@@ -39,7 +39,7 @@ pf.save_image("street-skeletons.jpg", image)
 The skeleton connects points by name: `("left_shoulder", "left_elbow")`. The model returns its
 points as a list without names, so tell the converter what they are, with `labels` in the form
 above: for each class, its `id`, its `name` and its keypoints in order. Without names, nothing is
-drawn and there is no error.
+drawn and PixelFlow emits a warning.
 
 ## Your own connections
 

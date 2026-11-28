@@ -51,8 +51,9 @@ print(len(people.filter_by_tracking_duration(min_seconds=2)), "of", len(people),
 - `first_seen_time`: when that first frame was, in seconds from the start of the video.
 
 Person #16 first appeared at 0.16 s, the fifth frame, and was still in view on the last frame,
-13.4 s later. The video lasts 13.6 s. Detections without a tracker id get a `total_time` of 0.
-`update` changes the detections in place and also returns them.
+13.4 s later. The video lasts 13.6 s. Detections without a tracker id get a `total_time` of 0, and
+`TimeTracker` warns once if no detection has carried a tracker id after 10 frames. `update` changes
+the detections in place and also returns them.
 
 ## Video time or clock time
 

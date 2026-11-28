@@ -49,8 +49,8 @@ Last verified against `main` (1002 passed / 2 skipped in ~2.1s via `.venv/bin/py
 | Module / Package | Owns | Key Symbols & Notes |
 |---|---|---|
 | `__init__.py` | Top-level exports + PEP 562 lazy `tracker` | Re-exports `detections.__all__`, `classifications.__all__`, `annotate`, `transform`, `colors`, media classes/fns, `mask_to_polygon`, `Zones`, `Crossings`, `SlicedInference`, `auto_slice_size`, `Buffer`, `smooth`, `TimeTracker`. |
-| `detections/detections.py` | `KeyPoint`, `Detection`, `Detections` | Object-oriented (list of `Detection` objects) with iterable init, slicing returning `Detections`, `+` / `merge()`, `filter(predicate)`, `copy(share_masks=...)`, `to_json(indent=4)`, vectorized `.xyxy` / `.confidences` / `.class_ids` / `.tracker_ids`. Dynamically attaches all filter functions from `filters.py`. |
-| `detections/converters.py` | Model → `Detections` adapters | `from_arrays` (core array entry), `from_ultralytics` (det/seg/pose/OBB), `from_detectron2`, `from_mayaku`, `from_florence2`, `from_transformers` (pipeline & post_process), `from_sam`, `from_efficienttam`, `from_supervision`, `from_rfdetr`, `from_falcon_perception`, `from_easyocr`. |
+| `detections/detections.py` | `KeyPoint`, `Detection`, `Detections` | Object-oriented (list of `Detection` objects) with iterable init, slicing returning `Detections`, `+` / `merge()`, `filter(predicate)`, `translate(dx, dy, canvas_shape=None)`, `copy(share_masks=...)`, `to_json(indent=4)`, vectorized `.xyxy` / `.confidences` / `.class_ids` / `.tracker_ids`. Dynamically attaches all filter functions from `filters.py`. |
+| `detections/converters.py` | Model → `Detections` adapters | `from_arrays` (core array entry, accepts `tracker_ids` and optional `scores`), `from_ultralytics` (det/seg/pose/OBB, delegates to `from_arrays`, raises on multi-image lists), `from_detectron2`, `from_mayaku`, `from_florence2`, `from_transformers` (pipeline & post_process), `from_sam`, `from_efficienttam`, `from_supervision` (delegates to `from_arrays`), `from_rfdetr`, `from_falcon_perception`, `from_easyocr`. |
 | `detections/filters.py` | 15 chainable methods on `Detections` | `filter_by_confidence`, `filter_by_class_id`, `filter_by_class_name`, `remap_class_ids`, `filter_by_size`, `filter_by_dimensions`, `filter_by_aspect_ratio`, `filter_by_zones`, `filter_by_position`, `filter_by_relative_size`, `filter_by_tracking_duration`, `filter_by_first_seen_time`, `filter_tracked_objects`, `remove_duplicates` (`class_agnostic`), `filter_overlapping`. All share raster masks (`share_masks=True`) and use vectorized `box_iou_batch`. |
 | `classifications/` | `Classification`, `Classifications`, converters | `from_scores`, `from_ultralytics_classification`. `top1`, `top_k(n)`, `filter_by_confidence`, `to_json(indent=4)`, slicing returns `Classifications`. |
 | `arrays.py` | Shared tensor/list → numpy & IoU helpers | `to_numpy()` (detaches torch tensors, passes `None` through), pure-NumPy `box_iou_batch`, `box_ios_batch` (used by `filters.py` and `slicer.py` without loading `scipy`). |
@@ -72,19 +72,15 @@ Last verified against `main` (1002 passed / 2 skipped in ~2.1s via `.venv/bin/py
 | `transforms/` | `image.py`, `detections.py`, `inverse.py` | Image geometric + enhancement ops (`resize`, `rotate`, `flip_*`, `crop`, `clahe`, `to_grayscale`, `auto_contrast`, `gamma_correction`); detection-aware transforms (`rotate_detections`, `flip_*`, `crop_detections`, `crop_around_detections`, `add_padding`); LIFO `inverse_transforms` via `metadata['transforms']`. |
 
 ### Internal Cross-Module Coupling Points
-- `transforms/detections.py::_translate_detection` is imported by `transforms/inverse.py`, `slicer.py`, `smoother.py`.
 - `annotators/utils.py::_get_adaptive_params` caches by `(H, W)` using `utils.ADAPTIVE_SCALE_MULTIPLIER`.
-- `colors.py::_get_color_for_prediction` is used by nearly all annotators (`box`, `label`, `mask`, `polygon`, `filled_box`, `grid_overlay`, `oval`, `anchors`, `keypoint`, `keypoint_skeleton`, `classification`).
+- `colors.py::_get_color_for_prediction` is used by nearly all annotators (`box`, `label`, `mask`, `polygon`, `filled_box`, `oval`, `anchors`, `keypoint`, `keypoint_skeleton`, `classification`).
 
 ---
 
 ## 4. Verified Bugs, Technical Debt & Sharp Edges
 
 ### Correctness Bugs & Technical Debt (Remaining)
-1. **`from_ultralytics` remaining issues** (`pixelflow/detections/converters.py:589-767`):
-   - Gives pose keypoints `name=None` unless user manually passes COCO keypoint names, causing `annotate.keypoint_skeleton` to silently draw nothing.
-   - Multi-image list silently takes `[0]` (unlike `from_ultralytics_classification`, which raises).
-2. **`label.py` Unicode**: `cv2.putText` is ASCII-only (renders non-ASCII / Unicode OCR as `????`); planned to be replaced by a cached TrueType Pillow engine in Phase 1.5.
+1. **`label.py` Unicode**: `cv2.putText` is ASCII-only (renders non-ASCII / Unicode OCR as `????`); planned to be replaced by a cached TrueType Pillow engine in Phase 1.5.
 
 ### Performance Hotspots (Remaining)
 1. **`SlicedInference.predict`** runs one slice at a time with no batch callback support.

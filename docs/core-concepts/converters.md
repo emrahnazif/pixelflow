@@ -13,7 +13,7 @@ the model: everything after it works the same whichever converter you used.
 | Model or library | Converter |
 |------------------|-----------|
 | [Mayaku](https://emrah.fr/mayaku/) | `pf.from_mayaku` |
-| Ultralytics (YOLO detection, segmentation, pose) | `pf.from_ultralytics` |
+| Ultralytics (YOLO detection, segmentation, pose, OBB) | `pf.from_ultralytics` |
 | RF-DETR | `pf.from_rfdetr` |
 | supervision (`sv.Detections`) | `pf.from_supervision` |
 | Segment Anything (SAM, SAM 2) | `pf.from_sam` |
@@ -67,9 +67,11 @@ results = model.predict("street.jpg", verbose=False)
 detections = pf.from_ultralytics(results)
 ```
 
-Works with detection, segmentation and pose models. Ultralytics stores class names in the model,
-so `labels` is only needed to rename them. A segmentation model fills both `masks` and
-`segments`.
+Works with detection, segmentation, pose, tracking and oriented bounding box (OBB) models.
+Ultralytics stores class names in the model, so `labels` is only needed to rename them or name
+pose keypoints. A segmentation model fills both `masks` and `segments`; an OBB model puts the four
+corners in `segments` and their bounding box in `bbox`. For several images, convert each result
+separately: passing a multi-image list raises a `ValueError`.
 
 ## RF-DETR and supervision
 
@@ -237,12 +239,13 @@ car 0.78 [300.0, 120.0, 520.0, 330.0]
 | Argument | Shape | |
 |----------|-------|---|
 | `boxes` | `(N, 4)` | `[x1, y1, x2, y2]` in pixels |
-| `scores` | `(N,)` | confidence |
+| `scores` | `(N,)` | optional confidence |
 | `class_ids` | `(N,)` | optional: leave it out for a model that finds things without naming them |
 | `masks` | `(N, H, W)` | optional, turned into boolean masks |
 | `keypoints` | `(N, K, 3)` | optional, `(x, y, score)` per keypoint |
 | `segments` | `N` polygons | optional |
 | `texts` | `(N,)` | optional, text per detection |
-| `labels` | | optional class names, as above |
+| `tracker_ids` | `(N,)` | optional, integer tracker id per detection |
+| `labels` | | optional class and keypoint names, as above |
 
 Tensors on a GPU are moved to the CPU for you.

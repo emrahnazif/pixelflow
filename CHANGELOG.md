@@ -13,8 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pf.from_transformers` now converts Hugging Face Transformers outputs**, supporting both `pipeline("object-detection" | "zero-shot-object-detection" | "image-segmentation")` lists and `processor.post_process_object_detection` / `post_process_grounded_object_detection` dicts (DETR, RT-DETR, OWL-ViT, GroundingDINO).
 - **`Detections` container ergonomics:** `Detections(items)` accepts an iterable of `Detection` objects, `a + b` and `Detections.merge(collections)` combine collections, `detections.filter(predicate)` runs arbitrary per-detection filters, `.xyxy` / `.confidences` / `.class_ids` / `.tracker_ids` expose vectorized NumPy arrays, `copy(share_masks=True)` avoids duplicating raster masks, `remove_duplicates(..., class_agnostic=False)` deduplicates per class, and `to_json(indent=None)` outputs compact JSON on both `Detections` and `Classifications`.
 - **Annotator coloring and crossings polish:** all detection annotators now accept `color_by="class" | "track" | "instance"`, `pf.annotate.label` accepts `colors`, `palette`, `color_by` and canonical `"left_center"` / `"right_center"` positions, `pf.annotate.crossing` is exported publicly, and `pf.annotate.crossings(image, mgr, **kwargs)` forwards styling options to `crossing()`.
+- **`Detection.translate(dx, dy, canvas_shape=None)` and `Detections.translate(dx, dy, canvas_shape=None)` shift boxes, keypoints, segments and masks in place**, promoting the shared internal translation helper to a public method.
+- **`pf.from_arrays` now accepts `tracker_ids` and optional `scores`**, and `from_ultralytics` and `from_supervision` delegate directly to it.
 
 ### Fixed
+
+- **`from_ultralytics` now raises `ValueError` on multi-image lists** instead of silently dropping every image after the first (matching `from_ultralytics_classification` and `from_transformers`).
+- **`pf.annotate.keypoint_skeleton` warns when detections carry only unnamed keypoints**, rather than silently drawing nothing when `labels` with keypoint names were omitted.
+- **`TimeTracker.update` warns once after 10 frames if no detection ever carries a `tracker_id`**, matching `Crossings` so missing tracking is caught early without warning during tracker warmup.
 
 - **`colors.py` palettes are now true RGB**, matching their color names. `DEFAULT_PALETTE` and parts of `VIBRANT_PALETTE` and `PASTEL_PALETTE` still held BGR tuples from OpenCV, so "Vivid Orange" drew blue and "Strong Blue" drew orange.
 - **`Detection.copy()` deep-copies `metadata`**, so branching transform pipelines no longer share and corrupt `metadata["transforms"]`.
