@@ -7,6 +7,7 @@ from .box import box
 from .classification import classification
 from .crossing import crossing, crossings
 from .filled_box import filled_box
+from .glow import glow
 from .keypoint import keypoint
 from .keypoint_skeleton import keypoint_skeleton
 from .label import label
@@ -30,6 +31,7 @@ __all__ = [
     'box',
     'classification',
     'filled_box',
+    'glow',
     'label',
     'mask',
     'keypoint',

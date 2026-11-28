@@ -614,3 +614,38 @@ class TestTypographyAndLabelStudio:
         assert _render_line_sprite.cache_info().hits > hits_before
 
 
+class TestGlowAnnotator:
+
+    def test_glow_box_blooms_outside_box_border(self):
+        dets = detections([[60, 60, 140, 140]])
+        base = canvas(240, 320)
+        out = pf.annotate.glow(base.copy(), dets, shape="box", radius=20, intensity=1.0, colors=[(0, 255, 200)])
+        # Pixels outside the box border (e.g. 6 px away) should receive bloom energy
+        assert out[54, 100, 1] > 0
+        # Pixels far away stay untouched
+        assert np.all(out[0:10, 0:10] == 0)
+
+    def test_glow_auto_uses_segments_and_masks(self):
+        poly = [[60, 60], [140, 60], [140, 140], [60, 140]]
+        det_seg = pf.Detections([pf.Detection(bbox=[60, 60, 140, 140], segments=poly, class_id=0)])
+        out_seg = pf.annotate.glow(canvas(240, 320), det_seg, shape="auto", radius=16)
+        assert marked(canvas(240, 320), out_seg) > 0
+
+        mask_arr = np.zeros((240, 320), dtype=bool)
+        mask_arr[70:130, 70:130] = True
+        det_mask = pf.Detections([pf.Detection(bbox=[70, 70, 130, 130], masks=[mask_arr], class_id=1)])
+        out_mask = pf.annotate.glow(canvas(240, 320), det_mask, shape="mask", radius=16)
+        assert marked(canvas(240, 320), out_mask) > 0
+
+    def test_glow_core_false_and_invalid_shape(self):
+        dets = detections([BOX])
+        with_core = pf.annotate.glow(canvas(240, 320), dets, shape="box", radius=16, core=True)
+        no_core = pf.annotate.glow(canvas(240, 320), dets, shape="box", radius=16, core=False)
+        assert with_core.max() >= no_core.max()
+        assert not np.array_equal(with_core, no_core)
+
+        with pytest.raises(ValueError, match="shape"):
+            pf.annotate.glow(canvas(), dets, shape="circle")
+
+
+
