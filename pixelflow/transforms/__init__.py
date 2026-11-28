@@ -42,18 +42,8 @@ cropped_img, cropped_detections = pf.transform.crop_detections(
 
 ### Additional detection utilities:
 ```python
-# Align keypoints to horizontal
-aligned_img, aligned_detections = pf.transform.rotate_to_align(
-    image, detections, 'p0', 'p9', target_angle=0
-)
-
 # Add padding to detection bboxes
 padded_detections = pf.transform.add_padding(detections, padding=0.1)
-
-# Update bbox from keypoints
-updated_detections = pf.transform.update_bbox_from_keypoints(
-    detections, keypoint_names=['p0', 'p9', 'p21', 'p3']
-)
 ```
 
 ### Automated inverse transformations:
@@ -84,9 +74,7 @@ from .image import (
     clahe,
     to_grayscale,
     auto_contrast,
-    normalize,
     gamma_correction,
-    standardize
 )
 
 from .detections import (
@@ -95,9 +83,7 @@ from .detections import (
     flip_vertical_detections,
     crop_detections,
     crop_around_detections,
-    rotate_to_align,
-    update_bbox_from_keypoints,
-    add_padding
+    add_padding,
 )
 
 from .inverse import (
@@ -116,9 +102,7 @@ __all__ = [
     'clahe',
     'to_grayscale',
     'auto_contrast',
-    'normalize',
     'gamma_correction',
-    'standardize',
 
     # Detection-aware operations (always return tuple)
     'rotate_detections',
@@ -128,8 +112,6 @@ __all__ = [
     'crop_around_detections',
 
     # Additional detection utilities
-    'rotate_to_align',
-    'update_bbox_from_keypoints',
     'add_padding',
 
     # Inverse transformations

@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Removed dead `Detections.show()`, `Detections.to_json_with_metrics()`, and unused `Detection.labels`.** `show()` was a no-op, `to_json_with_metrics()` was identical to `to_json()`, and `labels` was unused across converters, filters and annotators (`metadata` holds custom per-detection attributes).
 - **Removed `pf.annotate.fps_counter`, `pf.annotate.grid_overlay`, the broken `pf.annotate.ADAPTIVE_SCALE_MULTIPLIER` re-export, and five empty annotator stub files** (`dot`, `heatmap`, `motion_dots`, `motion_trails`, `scale_bar`). `fps_counter` used process-global state with an unused `detections` parameter; `grid_overlay` was a niche prototype; `ADAPTIVE_SCALE_MULTIPLIER` was a value copy that had no effect.
+- **Removed `pf.transform.normalize`, `standardize`, `rotate_to_align`, and `update_bbox_from_keypoints`.** `normalize` and `standardize` produced `float32` arrays outside PixelFlow's `uint8` RGB contract (model preprocessing belongs to the model wrapper), and `rotate_to_align` / `update_bbox_from_keypoints` were single-project keypoint helpers.
 
 ## [0.11.0] - 2026-11-21
 

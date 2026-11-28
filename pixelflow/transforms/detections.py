@@ -10,7 +10,6 @@ the returned Detections is an independent deep copy.
 
 import cv2
 import numpy as np
-import math
 from typing import Tuple, Union, Dict, List, Optional
 from ..detections.detections import Detections, Detection
 from . import image as image_transforms
@@ -22,9 +21,7 @@ __all__ = [
     'flip_vertical_detections',
     'crop_detections',
     'crop_around_detections',
-    'rotate_to_align',
-    'update_bbox_from_keypoints',
-    'add_padding'
+    'add_padding',
 ]
 
 
@@ -509,166 +506,6 @@ def crop_around_detections(
         crops.append(crop)
 
     return crops
-
-
-def rotate_to_align(
-    image: np.ndarray,
-    detections: Detections,
-    point1_name: str,
-    point2_name: str,
-    target_angle: float = 0.0,
-    detection_index: int = 0
-) -> Tuple[np.ndarray, Detections]:
-    """
-    Rotate image so two keypoints form specified angle.
-
-    Internally calls rotate_detections() with calculated angle to align two keypoints
-    to a target orientation.
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-        detections: Detections containing keypoints (not modified; new Detections are returned)
-        point1_name: First keypoint name (e.g., 'p0')
-        point2_name: Second keypoint name (e.g., 'p9')
-        target_angle: Target angle in degrees (0 = horizontal, 90 = vertical)
-        detection_index: Which detection to use for alignment (default: first)
-
-    Returns:
-        (rotated_image, rotated_detections) with metadata tracking
-
-    Raises:
-        ValueError: If keypoints not found or detection index invalid
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # Align p0-p9 horizontally
-        image, detections = pf.transform.rotate_to_align(
-            image, detections, 'p0', 'p9', target_angle=0
-        )
-        ```
-
-    Note:
-        - Keypoints must exist in specified detection
-        - Rotation is performed around image center
-        - Metadata is automatically tracked
-        - Returns new Detections; the ones passed in are not modified
-    """
-    # Get keypoints
-    if detection_index >= len(detections.detections):
-        raise ValueError(f"Detection index {detection_index} out of range")
-
-    detection = detections.detections[detection_index]
-
-    if detection.keypoints is None:
-        raise ValueError("Detection has no keypoints")
-
-    # Find keypoints by name
-    point1 = None
-    point2 = None
-
-    for kp in detection.keypoints:
-        if kp.name == point1_name:
-            point1 = (kp.x, kp.y)
-        if kp.name == point2_name:
-            point2 = (kp.x, kp.y)
-
-    if point1 is None:
-        raise ValueError(f"Keypoint '{point1_name}' not found")
-    if point2 is None:
-        raise ValueError(f"Keypoint '{point2_name}' not found")
-
-    # Calculate current angle
-    dx = point2[0] - point1[0]
-    dy = point2[1] - point1[1]
-
-    if dx == 0 and dy == 0:
-        raise ValueError("Keypoints are at the same location")
-
-    current_angle = math.degrees(math.atan2(dy, dx))
-
-    # Calculate rotation needed
-    rotation_angle = target_angle - current_angle
-
-    return rotate_detections(image, detections, rotation_angle)
-
-
-def update_bbox_from_keypoints(
-    detections: Detections,
-    keypoint_names: Optional[List[str]] = None,
-    track_metadata: bool = True
-) -> Detections:
-    """
-    Update detection bboxes based on keypoints for all detections.
-
-    Calculates bounding box from specified keypoints (or all keypoints if not specified)
-    and returns new Detections with each bbox replaced.
-
-    Args:
-        detections: Detections to update (not modified; new Detections are returned)
-        keypoint_names: Which keypoints to include. If None, uses all keypoints.
-        track_metadata: If True, writes transform metadata to detection.metadata
-
-    Returns:
-        New Detections with updated bboxes
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        detections = pf.from_mayaku(predictor("image.jpg"), labels=predictor.class_names)
-
-        # Update bbox from specific keypoints
-        detections = pf.transform.update_bbox_from_keypoints(
-            detections, keypoint_names=['p0', 'p9', 'p21', 'p3']
-        )
-
-        # Update bbox from all keypoints
-        detections = pf.transform.update_bbox_from_keypoints(detections)
-        ```
-
-    Note:
-        - Operates on ALL detections in the container
-        - Skips detections without keypoints
-        - If keypoint_names specified but not found, detection is skipped
-        - Returns a new Detections; the input is left unmodified
-    """
-    # Work on a copy so the caller's Detections are never mutated.
-    detections = detections.copy()
-
-    for detection in detections:
-        # Skip if no keypoints
-        if detection.keypoints is None or len(detection.keypoints) == 0:
-            continue
-
-        # Filter keypoints
-        if keypoint_names is not None:
-            keypoints = [kp for kp in detection.keypoints if kp.name in keypoint_names]
-            if not keypoints:
-                # Skip this detection if none of the specified keypoints found
-                continue
-        else:
-            keypoints = detection.keypoints
-
-        # Calculate bbox from keypoints
-        xs = [kp.x for kp in keypoints]
-        ys = [kp.y for kp in keypoints]
-        detection.bbox = [min(xs), min(ys), max(xs), max(ys)]
-
-        # Track metadata
-        if track_metadata:
-            _record(detection, {
-                'type': 'update_bbox_from_keypoints',
-                'keypoint_names': keypoint_names
-            })
-
-    # A box rebuilt to nothing is no longer a detection; dropping it here keeps
-    # the collection's guarantee that every member has geometry.
-    return detections._drop_boxless()
 
 
 def add_padding(

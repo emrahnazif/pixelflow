@@ -61,14 +61,12 @@ These change the image and nothing else:
 | `auto_contrast(image, cutoff=1.0)` | the darkest `cutoff` % made black and the brightest white, per channel |
 | `gamma_correction(image, gamma)` | brighter for `gamma` above 1, darker below 1 |
 | `to_grayscale(image, keep_channels=False)` | a grayscale image: one channel, or three equal ones with `keep_channels=True` |
-| `normalize(image, mean, std)` | `float32` values scaled to 0–1, minus `mean`, divided by `std`, for a model's input |
-| `standardize(image)` | `float32` values with a mean of 0 and a standard deviation of 1 |
 
 `rotate` fills the corners it adds by repeating the pixels at the edge of the image; pass
 `fillcolor=(0, 0, 0)` for black instead.
 
-`to_grayscale` without `keep_channels`, `normalize` and `standardize` return arrays the
-annotators and `save_image` do not take: use them for model input, not for drawing.
+`to_grayscale` without `keep_channels` returns a 2D array that the annotators and `save_image`
+do not take; pass `keep_channels=True` when you want to draw on it or save it.
 
 ## Move detections with the image
 
@@ -78,7 +76,6 @@ annotators and `save_image` do not take: use them for model input, not for drawi
 | `rotate_detections(image, detections, angle, center=None, fillcolor=None)` | `(image, detections)` turned together |
 | `flip_horizontal_detections(image, detections)` | `(image, detections)` mirrored left to right |
 | `flip_vertical_detections(image, detections)` | `(image, detections)` mirrored top to bottom |
-| `rotate_to_align(image, detections, point1_name, point2_name, target_angle=0.0, detection_index=0)` | `(image, detections)` turned so the line between two keypoints of one detection is at `target_angle` |
 
 They move boxes, masks, outlines and keypoints. Each returns new detections; the ones you pass
 in do not change.
@@ -118,9 +115,6 @@ sides: `{"left": 0.2, "right": 0.2, "top": 0.1, "bottom": 0}`, as fractions of t
 To make the boxes themselves larger, `add_padding(detections, 0.1)` returns detections with
 every box grown by 10% of its shorter side. Set `reference` to `"longer"`, `"width"` or
 `"height"` to measure from another side. A padded box can extend past the image.
-
-`update_bbox_from_keypoints(detections, keypoint_names=None)` replaces each box with the
-smallest box around the detection's keypoints, or only the named ones.
 
 ## Undo transforms
 

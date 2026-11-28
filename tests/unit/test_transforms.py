@@ -182,41 +182,12 @@ class TestImageEnhancement:
         assert enhanced.shape == sample_image.shape
         assert enhanced.dtype == np.uint8
 
-    def test_normalize(self, sample_image):
-        """normalize() scales to 0-1 then applies (x - mean) / std."""
-        # Identity mean/std leaves the plain 0-1 scaling.
-        normalized = pf.transform.normalize(sample_image, mean=0.0, std=1.0)
-
-        assert normalized.dtype in [np.float32, np.float64]
-        assert normalized.min() >= 0.0
-        assert normalized.max() <= 1.0
-
-    def test_normalize_with_imagenet_stats(self, sample_image):
-        """ImageNet mean/std produce a zero-centred result."""
-        normalized = pf.transform.normalize(
-            sample_image,
-            mean=(0.485, 0.456, 0.406),
-            std=(0.229, 0.224, 0.225),
-        )
-
-        assert normalized.dtype == np.float32
-        # Centring pushes values below zero, unlike the plain 0-1 scaling.
-        assert normalized.min() < 0.0
-
     def test_gamma_correction(self, sample_image):
         """Test gamma correction."""
         corrected = pf.transform.gamma_correction(sample_image, gamma=1.5)
 
         assert corrected.shape == sample_image.shape
         assert corrected.dtype == np.uint8
-
-    def test_standardize(self, sample_image):
-        """Test image standardization (zero mean, unit variance)."""
-        standardized = pf.transform.standardize(sample_image)
-
-        # Should have mean close to 0 and std close to 1
-        assert isinstance(standardized, np.ndarray)
-        assert standardized.dtype in [np.float32, np.float64]
 
 
 # ============================================================================
@@ -395,43 +366,6 @@ class TestDetectionPadding:
         padded_dets = pf.transform.add_padding(sample_detections, padding=0.2)
 
         assert len(padded_dets) == len(sample_detections)
-
-
-class TestKeypointAlignment:
-    """Tests for keypoint-based rotation alignment."""
-
-    def test_rotate_to_align(self, sample_image, sample_detection_with_keypoints):
-        """Test rotating to align keypoints horizontally."""
-        detections = pf.Detections()
-        detections.add_detection(sample_detection_with_keypoints)
-
-        aligned_img, aligned_dets = pf.transform.rotate_to_align(
-            sample_image,
-            detections,
-            point1_name='left_eye',
-            point2_name='right_eye',
-            target_angle=0  # Horizontal
-        )
-
-        assert isinstance(aligned_img, np.ndarray)
-        assert len(aligned_dets) == 1
-
-
-class TestBboxFromKeypoints:
-    """Tests for updating bbox from keypoints."""
-
-    def test_update_bbox_from_keypoints(self, sample_detection_with_keypoints):
-        """Test updating bbox to encompass keypoints."""
-        detections = pf.Detections()
-        detections.add_detection(sample_detection_with_keypoints)
-
-        updated_dets = pf.transform.update_bbox_from_keypoints(
-            detections,
-            keypoint_names=['nose', 'left_eye', 'right_eye']
-        )
-
-        # Should have updated bbox
-        assert updated_dets[0].bbox is not None
 
 
 # ============================================================================
@@ -709,12 +643,3 @@ class TestTransformsPreserveBoxValidity:
             source = pf.from_arrays([bbox], scores=[0.9], class_ids=[0])
             self._assert_all_valid(pf.transform.add_padding(source, padding=padding),
                                    f"add_padding({bbox}, {padding})")
-
-    @pytest.mark.parametrize("count", [1, 2, 3, 8])
-    def test_bbox_from_keypoints_never_leaves_a_boxless_detection(self, count):
-        """Regression: a box rebuilt from a single keypoint is a point, not a box."""
-        source = pf.from_arrays([[10, 10, 60, 60]], scores=[0.9], class_ids=[0])
-        source[0].keypoints = [pf.KeyPoint(x=30 + i, y=30 + i, id=i, name=f"k{i}",
-                                           confidence=0.9) for i in range(count)]
-        self._assert_all_valid(pf.transform.update_bbox_from_keypoints(source),
-                               f"update_bbox_from_keypoints({count} keypoints)")

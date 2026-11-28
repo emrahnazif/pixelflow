@@ -21,9 +21,7 @@ __all__ = [
     'clahe',
     'to_grayscale',
     'auto_contrast',
-    'normalize',
     'gamma_correction',
-    'standardize'
 ]
 
 
@@ -418,60 +416,6 @@ def auto_contrast(
         return cv2.merge(result_channels)
 
 
-def normalize(
-    image: np.ndarray,
-    mean: Union[float, Tuple[float, float, float]],
-    std: Union[float, Tuple[float, float, float]]
-) -> np.ndarray:
-    """
-    Normalize image for model input using mean and standard deviation.
-
-    Args:
-        image: Input image (H, W, 3) RGB format
-        mean: Mean value(s) to subtract. Single float or tuple of 3 floats for each channel.
-        std: Standard deviation value(s) to divide by. Single float or tuple of 3 floats.
-
-    Returns:
-        Normalized image (float32)
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-
-        # ImageNet normalization
-        normalized = pf.transform.normalize(
-            image,
-            mean=(0.485, 0.456, 0.406),
-            std=(0.229, 0.224, 0.225)
-        )
-        ```
-
-    Note:
-        - Returns float32 array
-        - Typically used before feeding to neural networks
-    """
-    # Convert to float
-    image_float = image.astype(np.float32) / 255.0
-
-    # Convert mean and std to arrays
-    if isinstance(mean, (int, float)):
-        mean = np.array([mean, mean, mean], dtype=np.float32)
-    else:
-        mean = np.array(mean, dtype=np.float32)
-
-    if isinstance(std, (int, float)):
-        std = np.array([std, std, std], dtype=np.float32)
-    else:
-        std = np.array(std, dtype=np.float32)
-
-    # Normalize
-    normalized = (image_float - mean) / std
-
-    return normalized
-
-
 def gamma_correction(
     image: np.ndarray,
     gamma: float
@@ -510,42 +454,3 @@ def gamma_correction(
 
     # Apply lookup table
     return cv2.LUT(image, lut)
-
-
-def standardize(image: np.ndarray) -> np.ndarray:
-    """
-    Standardize image to zero mean and unit variance.
-
-    Args:
-        image: Input image (H, W, 3) RGB format or (H, W) grayscale
-
-    Returns:
-        Standardized image (float32)
-
-    Example:
-        ```python
-        import pixelflow as pf
-
-        image = pf.read_image("image.jpg")
-        standardized = pf.transform.standardize(image)
-        ```
-
-    Note:
-        - Returns float32 array
-        - Calculated per image, not using dataset statistics
-    """
-    # Convert to float
-    image_float = image.astype(np.float32)
-
-    # Calculate mean and std
-    mean = np.mean(image_float)
-    std = np.std(image_float)
-
-    # Avoid division by zero
-    if std == 0:
-        std = 1.0
-
-    # Standardize
-    standardized = (image_float - mean) / std
-
-    return standardized
