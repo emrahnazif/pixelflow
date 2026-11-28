@@ -46,7 +46,7 @@ Last verified against `v0.11.0` (commit `6f0f8ef`, 971 passed / 2 skipped in ~4s
 |---|---|---|
 | `__init__.py` | Top-level exports + PEP 562 lazy `tracker` | Re-exports `detections.__all__`, `classifications.__all__`, `annotate`, `transform`, `colors`, media classes/fns, `mask_to_polygon`, `Zones`, `Crossings`, `SlicedInference`, `auto_slice_size`, `Buffer`, `smooth`, `TimeTracker`. |
 | `detections/detections.py` | `KeyPoint`, `Detection`, `Detections` | Object-oriented (list of `Detection` objects, not columnar NumPy). Dynamically attaches all filter functions from `filters.py` onto `Detections`. |
-| `detections/converters.py` | Model → `Detections` adapters | `from_arrays` (core array entry), `from_ultralytics`, `from_detectron2`, `from_mayaku`, `from_florence2`, `from_sam`, `from_efficienttam`, `from_supervision`, `from_rfdetr`, `from_falcon_perception`, `from_easyocr`, `from_transformers` (stub!). |
+| `detections/converters.py` | Model → `Detections` adapters | `from_arrays` (core array entry), `from_ultralytics` (det/seg/pose/OBB), `from_detectron2`, `from_mayaku`, `from_florence2`, `from_transformers` (pipeline & post_process), `from_sam`, `from_efficienttam`, `from_supervision`, `from_rfdetr`, `from_falcon_perception`, `from_easyocr`. |
 | `detections/filters.py` | 15 chainable methods on `Detections` | `filter_by_confidence`, `filter_by_class_id`, `filter_by_class_name`, `remap_class_ids`, `filter_by_size`, `filter_by_dimensions`, `filter_by_aspect_ratio`, `filter_by_zones`, `filter_by_position`, `filter_by_relative_size`, `filter_by_tracking_duration`, `filter_by_first_seen_time`, `filter_tracked_objects`, `remove_duplicates`, `filter_overlapping`. |
 | `classifications/` | `Classification`, `Classifications`, converters | `from_scores`, `from_ultralytics_classification`. `top1`, `top_k(n)`, `filter_by_confidence`, slicing returns `Classifications`. |
 | `arrays.py` | Shared tensor/list → numpy helper | `to_numpy()` (detaches torch tensors, passes `None` through). |
@@ -56,7 +56,7 @@ Last verified against `v0.11.0` (commit `6f0f8ef`, 971 passed / 2 skipped in ~4s
 | `masks.py` | Mask geometry & shifting | `mask_to_polygon`, `simplify_polygon` (OpenCV), `shift_masks` (handles negative offsets & clipping). |
 | `media.py` | Image/video/camera I/O & display | `VideoReader` (`stride`, `start`, `rate`, `read_frame`, `timestamps`, `frame_number`, `frame_time`), `CameraStream`, `VideoWriter`, `read_image`, `save_image`, `encode_image`, `read_video`, `display_image`, `display_video`, `close_display`, `to_pil`, `from_pil`. |
 | `colors.py` | Color palettes & assignment | `DEFAULT_PALETTE`, `VIBRANT_PALETTE`, `PASTEL_PALETTE`, `PALETTES`, `_get_color_for_prediction` (class_id mod palette), `_color_for_id` (golden-ratio HSV via CRC32). |
-| `annotators/` | Functional in-place drawing (`pf.annotate.*`) | Exported: `anchors`, `box`, `classification`, `label`, `mask`, `keypoint`, `keypoint_skeleton`, `blur`, `pixelate`, `oval`, `polygon`, `zones`, `crossings`, `fps_counter`. Imported but missing from `__all__`: `filled_box`, `grid_overlay`. Unimplemented stubs: `dot`, `heatmap`, `motion_dots`, `motion_trails`, `scale_bar`. Shared helpers in `utils.py` (`_get_adaptive_params`, `_meets_confidence`, `_caption_with_score`). |
+| `annotators/` | Functional in-place drawing (`pf.annotate.*`) | Exported: `anchors`, `box`, `classification`, `filled_box`, `label`, `mask`, `keypoint`, `keypoint_skeleton`, `blur`, `pixelate`, `oval`, `polygon`, `zones`, `crossings`. Shared helpers in `utils.py` (`_get_adaptive_params`, `_meets_confidence`, `_caption_with_score`). |
 | `tracker/` | 5 MOT trackers ported from `roboflow/trackers` | `ByteTrack`, `SORT`, `OCSORT`, `BoTSORT` (with CMC, no ReID), `CBIoU`, plus IoU variants & state estimators. `BaseTracker` handles `Detections` ↔ numpy adapter, timestamps, `tracked_objects`, `share_masks=True`. Provenance in `tracker/UPSTREAM.md`. |
 | `strategies.py` | Box anchor & Shapely region tests | 9 point strategies (`POINT_STRATEGIES`) + 5 box/area strategies (`any_corner`, `all_corners`, `overlap`, `contains`, `percentage`). Used by `zones.py`, `crossings.py`, `annotators/anchors.py`. |
 | `zones.py` | `Zone`, `Zones` | Polygon zones using Shapely. Tracks `current_count`, `total_entered`, `_tracked_ids`. Updates `det.zones`, `det.zone_names` in place. |
@@ -65,7 +65,7 @@ Last verified against `v0.11.0` (commit `6f0f8ef`, 971 passed / 2 skipped in ~4s
 | `buffer.py` | `Buffer` | Rolling temporal frame+results buffer (`update` returns `(None, None)` while filling, `flush()` drains tail, `get_temporal_context()`). |
 | `smoother.py` | `smooth(buffer, temporal_weight_decay)` | Temporal box/confidence smoothing + linear gap interpolation (moves masks/segments/keypoints via `_translate_detection`). |
 | `slicer.py` | `SlicedInference`, `auto_slice_size` | Tiled inference with IoU/IoS suppression and NMS/NMM merging. Uses `_translate_detection`. |
-| `transforms/` | `image.py`, `detections.py`, `inverse.py` | Image geometric + enhancement ops; detection-aware transforms (`rotate_detections`, `flip_*`, `crop_detections`, `crop_around_detections`, `rotate_to_align`, `update_bbox_from_keypoints`, `add_padding`); LIFO `inverse_transforms` via `metadata['transforms']`. |
+| `transforms/` | `image.py`, `detections.py`, `inverse.py` | Image geometric + enhancement ops (`resize`, `rotate`, `flip_*`, `crop`, `clahe`, `to_grayscale`, `auto_contrast`, `gamma_correction`); detection-aware transforms (`rotate_detections`, `flip_*`, `crop_detections`, `crop_around_detections`, `add_padding`); LIFO `inverse_transforms` via `metadata['transforms']`. |
 
 ### Internal Cross-Module Coupling Points
 - `transforms/detections.py::_translate_detection` is imported by `transforms/inverse.py`, `slicer.py`, `smoother.py`.
@@ -80,20 +80,12 @@ Last verified against `v0.11.0` (commit `6f0f8ef`, 971 passed / 2 skipped in ~4s
 1. **`from_ultralytics` remaining issues** (`pixelflow/detections/converters.py:589-767`):
    - Gives pose keypoints `name=None` unless user manually passes COCO keypoint names, causing `annotate.keypoint_skeleton` to silently draw nothing.
    - Multi-image list silently takes `[0]` (unlike `from_ultralytics_classification`, which raises).
-3. **`from_transformers` is exported but raises `NotImplementedError`** (`pixelflow/detections/converters.py:770`). Also advertised in `README.md`.
-4. **`TimeTracker` semantic bugs** (`pixelflow/timer.py`):
-   - `zone_times` records first entry and never resets on exit (measures time since *first* entry, not dwell time inside zone).
-   - No `last_seen` tracking, so `get_tracker_stats(id)["total_time"]` keeps growing forever after an object leaves.
-   - `since_line_crossing` only appears on the single crossing frame (always ~0) because `det.line_crossings` is transient.
-   - `TimeTracker(fps=None)` silently uses wall clock, whereas trackers treat `frame_rate=None` as `30.0`.
-5. **`SlicedInference.merge_predictions` with `class_id=None`** (`pixelflow/slicer.py:570`): `pred_i.class_id != pred_j.class_id` merges all `class_id=None` detections (OCR/SAM) together.
-6. **Annotator API inconsistencies**:
+2. **`SlicedInference.merge_predictions` with `class_id=None`** (`pixelflow/slicer.py:570`): `pred_i.class_id != pred_j.class_id` merges all `class_id=None` detections (OCR/SAM) together.
+3. **Annotator API inconsistencies**:
    - `label.py`: ASCII-only (`cv2.putText` renders non-ASCII / Unicode OCR as `????`); lacks `colors`/`palette` param; uses `"center_left"` while `anchors.py`/`strategies.py` use `"left_center"`.
-   - `fps_counter.py`: `detections` arg is required but unused; state is a process-global function attribute; unsmoothed 1-frame FPS; passing `thickness` forces `font_scale=1`.
-   - `annotators/__init__.py`: `crossing()` (per-line with styling options) is not exported, while `crossings()` accepts zero options; `ADAPTIVE_SCALE_MULTIPLIER` re-export is a value copy so mutating `pf.annotate.ADAPTIVE_SCALE_MULTIPLIER` does nothing (and `_adaptive_cache` never invalidates).
-7. **Placeholders & README drift**:
-   - `Detections.show()` is `pass`; `Detections.to_json_with_metrics()` is identical to `to_json()`.
-   - `README.md` shows non-existent methods/args: `filter_by_text_level`, `filter_by_text_language`, `filter_by_confidence(min_confidence=...)`, `filter_by_position(max_x=...)`, `crossings.add_line(..., direction=...)`, `crossings.get_counts()`, and uses `cv2.imread(...)` (BGR).
+   - `annotators/__init__.py`: `crossing()` (per-line with styling options) is not exported, while `crossings()` accepts zero options.
+4. **`README.md` drift**:
+   - Shows non-existent methods/args: `filter_by_text_level`, `filter_by_text_language`, `filter_by_confidence(min_confidence=...)`, `filter_by_position(max_x=...)`, `crossings.add_line(..., direction=...)`, `crossings.get_counts()`, and uses `cv2.imread(...)` (BGR).
 
 ### Performance Hotspots (Remaining)
 1. **Filters deep-copy raster masks on every chain step** (`filters.py`): Every filter calls `detection.copy()`, copying full-frame mask arrays per step instead of sharing (`share_masks=True`).
