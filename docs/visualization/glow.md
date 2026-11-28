@@ -32,6 +32,10 @@ Bloom is computed on a quarter-resolution canvas (tight inner halo plus wide out
 additively blended strictly inside the active non-zero bounding box, avoiding overlap seams
 and keeping full-frame video rendering fast on CPU.
 
+Set `merge=True` (or a pixel distance such as `merge=28`) to fuse nearby detections of the
+same class into a single continuous metaball outline with smooth color bridging as their
+glows approach; detections of different classes always stay distinct.
+
 ## Parameters
 
 | Parameter | Default | |
@@ -43,6 +47,7 @@ and keeping full-frame video rendering fast on CPU.
 | `intensity` | `0.9` | additive bloom strength |
 | `thickness` | from the image size | core stroke width in pixels |
 | `core` | `True` | draw a crisp colored stroke and bright inner filament over the bloom |
+| `merge` | `False` | `True` (uses `radius`) or pixel distance to merge nearby same-class glows |
 | `colors` | `None` | custom list of RGB colors |
 | `palette` | `"default"` | `"default"`, `"vibrant"` or `"pastel"` (ignored if `colors` is set) |
 | `color_by` | `"class"` | `"class"`, `"track"` or `"instance"` |

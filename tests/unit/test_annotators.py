@@ -647,6 +647,37 @@ class TestGlowAnnotator:
         with pytest.raises(ValueError, match="shape"):
             pf.annotate.glow(canvas(), dets, shape="circle")
 
+    def test_glow_merge_fuses_nearby_objects_without_interior_seam(self):
+        # Two same-class boxes 8px apart (x=40..100 and x=108..168): separate glow draws
+        # vertical borders inside the gap, whereas merge=24 fuses them into one outer hull.
+        same_class = pf.Detections([
+            pf.Detection(bbox=[40, 60, 100, 160], class_id=0, class_name="person"),
+            pf.Detection(bbox=[108, 60, 168, 160], class_id=0, class_name="person"),
+        ])
+        separate = pf.annotate.glow(
+            canvas(240, 240), same_class, shape="box", radius=16, thickness=3, merge=False,
+            colors=[(0, 255, 200), (255, 0, 200)], color_by="instance",
+        )
+        merged = pf.annotate.glow(
+            canvas(240, 240), same_class, shape="box", radius=16, thickness=3, merge=24,
+            colors=[(0, 255, 200), (255, 0, 200)], color_by="instance",
+        )
+        # Interior vertical edge at x=100 disappears when fused; top bridge at x=104 is drawn
+        assert int(merged[110, 100].max()) < int(separate[110, 100].max())
+        assert int(merged[56:65, 104].max()) > 100
+
+        # Different classes must NOT merge even when 8px apart (interior edges remain intact)
+        diff_class = pf.Detections([
+            pf.Detection(bbox=[40, 60, 100, 160], class_id=0, class_name="person"),
+            pf.Detection(bbox=[108, 60, 168, 160], class_id=1, class_name="car"),
+        ])
+        unmerged_diff = pf.annotate.glow(
+            canvas(240, 240), diff_class, shape="box", radius=16, thickness=3, merge=24,
+            colors=[(0, 255, 200), (255, 0, 200)], color_by="class",
+        )
+        assert int(unmerged_diff[110, 100].max()) == int(separate[110, 100].max())
+
+
 
 class TestTrailAnnotator:
 
