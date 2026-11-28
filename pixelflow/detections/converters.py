@@ -1,15 +1,4 @@
-"""
-Detection Converters for Machine Learning Framework Integration.
-
-Provides standardized conversion utilities to transform detection outputs from
-various machine learning frameworks (Detectron2, Ultralytics YOLO, Transformers)
-into PixelFlow's unified Detections format. This module enables seamless
-integration with different ML backends while maintaining consistent data structures
-for downstream processing, visualization, and analysis workflows.
-
-Framework-free deployment code -- code with no framework container to convert from --
-is served by `from_arrays`, which accepts plain numpy or torch arrays directly.
-"""
+"""Converters from external ML framework outputs and plain arrays into `Detections`."""
 
 import cv2
 import warnings
@@ -36,13 +25,6 @@ __all__ = [
 
 
 def _build_keypoints(kpt_data, kp_names):
-    """Build KeyPoint objects from a `(K, 3)` array of `(x, y, score)` rows.
-
-    `id` is the row's index in the model's keypoint vocabulary. `name` is taken from
-    `kp_names` when the caller supplied one for that index and is None otherwise -- a
-    landmark's name is metadata that has to come from somewhere, and guessing it is how
-    a 21-point hand model ends up reporting `left_shoulder`.
-    """
     from .detections import KeyPoint
 
     return [
@@ -56,27 +38,11 @@ def _build_keypoints(kpt_data, kp_names):
 
 
 def _hull_bbox(points):
-    """Axis-aligned hull of an ``[[x, y], ...]`` outline, as ``[x1, y1, x2, y2]``.
-
-    Converters that read richer geometry than a box - polygons, OCR quads - still owe
-    `bbox` a value, because zones, filters and every box annotator read it. One
-    definition keeps the three call sites from drifting on rounding and type.
-    """
     xs, ys = zip(*points)
     return [min(xs), min(ys), max(xs), max(ys)]
 
 
 def _detection_from_quad(quad, text, confidence=None):
-    """Build a Detection from one text quadrilateral, or None if it is unusable.
-
-    The quad is kept in `segments` because real-world text is rotated and `bbox`
-    alone throws the orientation away; since it lives there, transforms move all
-    four corners and the polygon annotator draws it with no further work.
-
-    Note that the quad is handed to the constructor raw. `Detection.segments` is a
-    validating property, so normalizing it here as well would run the numpy
-    round-trip twice on a per-frame path.
-    """
     from .detections import Detection
 
     detection = Detection(segments=quad, text=text, confidence=confidence)
@@ -88,13 +54,6 @@ def _detection_from_quad(quad, text, confidence=None):
 
 
 def _flat_coord_lists(nested):
-    """Yield every flat [x1, y1, x2, y2, ...] coordinate list inside `nested`.
-
-    Florence-2 nests segmentation polygons inconsistently across versions and
-    tasks — an instance may arrive as [x1, y1, ...], [[x1, y1, ...]], or
-    [[[x1, y1, ...]]]. Descending until the first numeric element makes the
-    converter indifferent to the depth.
-    """
     if nested is None:
         return
 
@@ -150,11 +109,6 @@ _FLORENCE2_TEXT_ONLY_TASKS = frozenset((
 
 
 def _florence2_label_fields(label, label_to_id, names_a_class):
-    """Where this task's label belongs on the Detection.
-
-    Both the bboxes and the polygons branch face the same question, so the answer
-    lives once. See _FLORENCE2_VOCABULARY_TASKS for how the task decides.
-    """
     if names_a_class:
         return {"class_id": label_to_id[label], "class_name": label}
     return {"text": label}
@@ -165,51 +119,10 @@ def from_florence2(
     task_prompt: str,
     image_size: Union[tuple, None] = None
 ):
-    """Convert Florence-2 model output to a Detections object.
+    """Convert `processor.post_process_generation()` output for Florence-2 into `Detections`.
 
-    Args:
-        parsed_result: Dict from processor.post_process_generation(). Task prompt is the top-level key.
-        task_prompt: Florence-2 task string, e.g. '<OD>', '<REFERRING_EXPRESSION_SEGMENTATION>'.
-        image_size: Image dimensions as (width, height). Default is None.
-
-    Returns:
-        Detections: Bounding boxes, polygon segments, quadrilaterals for OCR, and either
-            class names or `text` depending on the task.
-
-    Raises:
-        ValueError: If task_prompt is not in parsed_result, is a text-only task, or the data
-                   fields don't match any supported format.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> task = "<OD>"
-        >>> parsed = processor.post_process_generation(outputs, task=task, image_size=(w, h))
-        >>> detections = pf.from_florence2(parsed, task_prompt=task)
-        >>> for det in detections:
-        ...     print(f"{det.class_name}: {det.bbox}")
-        >>>
-        >>> # Captioning and OCR tasks fill `text` instead, and leave class_name None
-        >>> task = "<DENSE_REGION_CAPTION>"
-        >>> parsed = processor.post_process_generation(outputs, task=task, image_size=(w, h))
-        >>> for det in pf.from_florence2(parsed, task_prompt=task):
-        ...     print(f"{det.text}: {det.bbox}")
-
-    Notes:
-        - Supported tasks: <OD>, <REGION_PROPOSAL>, <CAPTION_TO_PHRASE_GROUNDING>,
-          <DENSE_REGION_CAPTION>, <OCR_WITH_REGION>, <REFERRING_EXPRESSION_SEGMENTATION>,
-          <REGION_TO_SEGMENTATION>.
-        - Where the label goes depends on the task. <OD>, <REGION_PROPOSAL> and
-          <OPEN_VOCABULARY_DETECTION> name a class, so their labels become `class_name` with
-          sequential class_ids for stable colouring. Every other task returns a free-form
-          string, which becomes `text` with `class_id` and `class_name` left None -- the model
-          picked nothing out of a vocabulary, so there is no class to report.
-        - <OCR_WITH_REGION> returns quadrilaterals rather than boxes. The four corners are kept
-          in `segments` and the axis-aligned hull in `bbox`, so rotated text keeps its
-          orientation through transforms.
-        - Text-only tasks (<CAPTION>, <OCR>, <REGION_TO_DESCRIPTION>, etc.) raise ValueError.
-        - <OPEN_VOCABULARY_DETECTION> is not supported: it returns `bboxes_labels` and
-          `polygons_labels` rather than `labels` and needs its own branch.
-        - Confidence defaults to 1.0 when not provided.
+    Vocabulary tasks (`<OD>`, `<REGION_PROPOSAL>`) populate `class_id`/`class_name`;
+    captioning/grounding/OCR tasks populate `text`. Text-only tasks raise `ValueError`.
     """
     from .detections import Detections, Detection
 
@@ -325,71 +238,11 @@ def from_florence2(
 
 def from_arrays(boxes, scores, class_ids=None, masks=None, keypoints=None, labels=None,
                 texts=None, segments=None):
-    """Convert plain detection arrays to a Detections object.
+    """Convert plain NumPy/Torch arrays into `Detections`.
 
-    The framework-free entry point. Every other converter in this module is named
-    after a framework's output container — `sv.Detections`, D2's `Instances`, an
-    Ultralytics `Results`. Deployment code that has been extracted from a research
-    repository has no such container: it returns arrays, because stripping the
-    framework wrapper is what extraction is for. This converter takes those arrays
-    directly, so a vendored model does not need a converter of its own.
-
-    Torch tensors and numpy arrays are both accepted; tensors are detached and moved
-    to CPU automatically.
-
-    Args:
-        boxes: `(N, 4)` bounding boxes in absolute XYXY pixel coordinates.
-        scores: `(N,)` confidence scores.
-        class_ids: Optional `(N,)` integer class IDs. None for a model that locates
-            things without naming them -- OCR reads content, SAM segments whatever it
-            was pointed at, and neither picks a class out of a vocabulary.
-        masks: Optional `(N, H, W)` masks, cast to boolean. Instance segmentation only.
-        keypoints: Optional `(N, K, 3)` keypoints with `(x, y, score)` columns.
-        labels: Optional label definitions for class and keypoint name resolution.
-            Accepts the same three formats as `from_detectron2`:
-            - List[str]: ["person", "car"] — index = class_id
-            - Dict[int, str]: {0: "person", 1: "car"} — key = class_id
-            - List[dict]: [{"id": 0, "name": "person", "keypoints": [...]}]
-        texts: Optional `(N,)` free-form strings, one per detection -- what an OCR engine
-            read inside the box, or a region caption. An empty string is kept as an empty
-            string; None leaves the field unset.
-        segments: Optional `(N,)` polygons, one per detection, each `(P, 2)` points in
-            absolute pixel coordinates. Pass the shape the model actually produced -- a
-            text quadrilateral, an oriented box -- where `bbox` alone would throw the
-            orientation away.
-
-    Returns:
-        Detections: Bounding boxes, polygons, text, masks, keypoints, class IDs and
-        confidence scores in PixelFlow's unified format.
-
-    Raises:
-        ValueError: If the arrays do not all describe the same number of detections.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> boxes = [[10, 20, 110, 220], [30, 40, 130, 240]]
-        >>> detections = pf.from_arrays(
-        ...     boxes, scores=[0.9, 0.8], class_ids=[0, 2], labels=["person", "bike", "car"]
-        ... )
-        >>> len(detections)
-        2
-        >>> detections[0].class_name
-        'person'
-
-    Notes:
-        - Boxes must already be in absolute pixel coordinates. Normalised boxes, or
-          the CXCYWH layout many DETR-style models emit internally, must be converted
-          by the caller — this function cannot tell the layouts apart.
-        - No score threshold is applied. Chain `filter_by_confidence()` to cut the tail.
-        - Pass the model's own class names as `labels`. A checkpoint fine-tuned on your
-          data has its own vocabulary, and another model's names would mislabel every
-          detection rather than fail.
-        - `texts` is not a substitute for `labels`. `class_name` is which class out of a
-          fixed vocabulary the model was trained on; `text` is content it produced that
-          belongs to no vocabulary. A model can supply either, both, or neither.
-        - `boxes` is required even when `segments` is given: the axis-aligned hull is what
-          zones, filters and most annotators read, and only the caller knows whether the
-          polygon or the box is the authoritative geometry.
+    `boxes` must be `(N, 4)` absolute pixel XYXY; `scores` is `(N,)`; optional
+    `class_ids`, `masks` `(N, H, W)`, `keypoints` `(N, K, 3)`, `texts`, and `segments`
+    must match `len(boxes)`. `labels` resolves class/keypoint names.
     """
     from .detections import Detections, Detection
 
@@ -441,30 +294,9 @@ def from_arrays(boxes, scores, class_ids=None, masks=None, keypoints=None, label
 
 
 def from_detectron2(detectron2_results: Dict[str, Any], labels=None):
-    """Convert Detectron2 inference results to a Detections object.
+    """Convert Detectron2 `DefaultPredictor` output (`{"instances": ...}`) into `Detections`.
 
-    Args:
-        detectron2_results: Output dict from DefaultPredictor with an 'instances' key.
-        labels: Optional label definitions for class name and keypoint name resolution.
-            Accepts three formats:
-            - List[str]: ["person", "car"] — index = class_id
-            - Dict[int, str]: {0: "person", 1: "car"} — key = class_id
-            - List[dict]: [{"id": 0, "name": "person", "keypoints": [...]}] — rich format
-
-    Returns:
-        Detections: Bounding boxes, boolean masks, keypoints, class IDs, and confidence scores.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> outputs = predictor(image)
-        >>> detections = pf.from_detectron2(outputs, labels=predictor.class_names)
-        >>> for det in detections:
-        ...     print(f"{det.class_name}: {det.confidence:.2f}")
-
-    Notes:
-        - All tensors are moved to CPU automatically before conversion.
-        - Segmentation masks are converted to boolean arrays.
-        - Keypoints are converted to KeyPoint objects with names from labels.
+    Pass `labels` (list of names, `{id: name}` dict, or rich label dicts) to populate `class_name` and keypoint names.
     """
     from .detections import Detections, Detection
     
@@ -539,47 +371,9 @@ def from_detectron2(detectron2_results: Dict[str, Any], labels=None):
 
 
 def from_mayaku(mayaku_result, labels=None):
-    """Convert a Mayaku result to a Detections object.
+    """Convert a single-image Mayaku `Detections` result into PixelFlow `Detections`.
 
-    Args:
-        mayaku_result: The `Detections` returned by calling a Mayaku predictor
-            on one image (`predictor.batch` returns a list of them; pass each
-            on its own).
-        labels: Optional label definitions for class name and keypoint
-            name resolution. Pass `predictor.class_names` — see the note
-            below. Accepts the same three formats as `from_detectron2`:
-            - List[str]: ["person", "car"] — index = class_id
-            - Dict[int, str]: {0: "person", 1: "car"} — key = class_id
-            - List[dict]: [{"id": 0, "name": "person", "keypoints": [...]}]
-
-    Returns:
-        Detections: Bounding boxes, boolean masks, keypoints, class IDs,
-        and confidence scores in PixelFlow's unified format.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> from mayaku import from_pretrained
-        >>>
-        >>> predictor = from_pretrained("mayaku-n-det")
-        >>> result = predictor("photo.jpg")
-        >>>
-        >>> # Take the vocabulary from the checkpoint, not a hardcoded list.
-        >>> detections = pf.from_mayaku(result, labels=predictor.class_names)
-        >>> for det in detections:
-        ...     print(f"{det.class_name}: {det.confidence:.2f}")
-
-    Notes:
-        - Use `predictor.class_names`. Mayaku checkpoints carry their own
-          vocabulary in the sidecar, and the pretrained models are trained on
-          Objects365 (365 classes). Another dataset's names mislabel every
-          detection — class 5 is "Car" in Objects365 but "bus" in COCO.
-        - A predictor takes a path, a PIL image, or a BGR array, so a
-          `cv2.imread` frame goes in as it is.
-        - Predictors keep a long low-confidence tail. Chain
-          `filter_by_confidence()` to cut it, or pass `conf=` to the predictor.
-        - Boxes, masks and keypoints are already in original image pixels.
-        - Oriented-box models also return `rboxes`; only their axis-aligned
-          hulls (`boxes`) are converted.
+    Pass `labels=predictor.class_names` to resolve the checkpoint's vocabulary.
     """
     r = mayaku_result
     return from_arrays(r.boxes, r.scores, r.labels, masks=r.masks,
@@ -587,33 +381,10 @@ def from_mayaku(mayaku_result, labels=None):
 
 
 def from_ultralytics(ultralytics_results: Union[Any, List[Any]], labels=None):
-    """Convert Ultralytics YOLO results to a Detections object.
+    """Convert Ultralytics YOLO detection, segmentation, pose, tracking, or OBB results into `Detections`.
 
-    Args:
-        ultralytics_results: Single Result or list[Result] from model.predict() or model.track().
-        labels: Optional label definitions to override model class/keypoint names.
-            Accepts three formats:
-            - List[str]: ["person", "car"] — index = class_id
-            - Dict[int, str]: {0: "person", 1: "car"} — key = class_id
-            - List[dict]: [{"id": 0, "name": "person", "keypoints": [...]}] — rich format
-            When provided, overrides result.names for class names and COCO keypoint names.
-
-    Returns:
-        Detections: Bounding boxes, binary masks, polygon segments, and tracker IDs when available.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> from ultralytics import YOLO
-        >>> model = YOLO("yolo11n.pt")
-        >>> outputs = model.predict(image)
-        >>> detections = pf.from_ultralytics(outputs)
-        >>> for det in detections:
-        ...     print(f"{det.class_name}: {det.confidence:.2f}, bbox={det.bbox}")
-
-    Notes:
-        - tracker_id is set when using model.track() with persist=True.
-        - Classification results raise; they belong to pf.from_ultralytics_classification().
-        - Binary masks are resized to original image dimensions with letterbox padding removed.
+    Raises `ValueError` on classification results (use `from_ultralytics_classification`).
+    `labels` overrides `result.names` and supplies pose keypoint names.
     """
     from .detections import Detections, Detection
 
@@ -792,7 +563,6 @@ def from_ultralytics(ultralytics_results: Union[Any, List[Any]], labels=None):
 
 
 def _mask_bbox(mask: np.ndarray) -> Optional[List[int]]:
-    """Tight [x1, y1, x2, y2] bounds of a 2D boolean mask, or None if empty."""
     rows = np.any(mask, axis=1)
     if not rows.any():
         return None
@@ -803,15 +573,9 @@ def _mask_bbox(mask: np.ndarray) -> Optional[List[int]]:
 
 
 def from_transformers(transformers_results: Any, labels=None):
-    """Convert Hugging Face Transformers detection/segmentation results to `Detections`.
+    """Convert Hugging Face Transformers `pipeline(...)` or `processor.post_process_*` outputs into `Detections`.
 
-    Supports both standard Transformers output shapes:
-    - `pipeline("object-detection" | "zero-shot-object-detection" | "image-segmentation")`:
-      a list of per-detection dicts (`{"score", "label", "box" | "mask"}`).
-    - `processor.post_process_object_detection` / `post_process_grounded_object_detection`:
-      a single dict (or 1-element list) with `"boxes"`, `"scores"`, `"labels"`, and
-      optional `"text_labels"` or `"masks"`. Pass `labels=model.config.id2label` for
-      integer-label models.
+    Pass `labels=model.config.id2label` for integer-label post-processed results.
     """
     from .detections import Detections, Detection
 
@@ -933,18 +697,7 @@ def from_transformers(transformers_results: Any, labels=None):
 
 
 def from_efficienttam(masks, scores):
-    """Convert EfficientTAM/SAM image predictor output to a Detections object.
-
-    Args:
-        masks: Binary masks, shape (C, H, W), dtype bool or uint8.
-               Can be numpy ndarray or torch Tensor.
-        scores: Quality scores, shape (C,), values in [0, 1].
-               Can be numpy ndarray or torch Tensor.
-
-    Returns:
-        Detections: One Detection per candidate mask with confidence and bbox
-                    derived from mask extent. class_id and class_name are None.
-    """
+    """Convert EfficientTAM/SAM `(C, H, W)` masks and `(C,)` scores into `Detections` with tight bboxes."""
     from .detections import Detections, Detection
 
     detections_obj = Detections()
@@ -977,17 +730,7 @@ def from_efficienttam(masks, scores):
 
 
 def from_sam(masks, scores):
-    """Convert SAM image predictor output to a Detections object.
-
-    Alias for from_efficienttam(). SAM returns identical (masks, scores, logits) format.
-
-    Args:
-        masks: Binary masks, shape (C, H, W). Can be numpy ndarray or torch Tensor.
-        scores: Quality scores, shape (C,). Can be numpy ndarray or torch Tensor.
-
-    Returns:
-        Detections: One Detection per candidate mask.
-    """
+    """Convert SAM `(C, H, W)` masks and `(C,)` scores into `Detections` (alias for `from_efficienttam`)."""
     return from_efficienttam(masks, scores)
 
 
@@ -995,31 +738,9 @@ def from_supervision(
     supervision_detections: Any,
     labels=None,
 ) -> "Detections":
-    """Convert supervision library sv.Detections to a PixelFlow Detections object.
+    """Convert a `supervision.Detections` object into PixelFlow `Detections`.
 
-    Args:
-        supervision_detections: sv.Detections with xyxy, confidence, class_id, mask attributes.
-        labels: Optional label definitions for class name resolution.
-            Accepts three formats:
-            - List[str]: ["person", "car"] — index = class_id
-            - Dict[int, str]: {0: "person", 1: "car"} — key = class_id
-            - List[dict]: [{"id": 0, "name": "person"}] — rich format
-
-    Returns:
-        Detections: Bounding boxes, optional masks, class IDs, and confidence scores.
-
-    Raises:
-        AttributeError: If supervision_detections lacks the required xyxy attribute.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> detections = pf.from_supervision(sv_detections, labels=model.class_names)
-        >>> for det in detections:
-        ...     print(f"{det.class_name}: {det.confidence:.2f}")
-
-    Notes:
-        - labels accepts List[str], Dict[int, str], or List[dict] (rich Datamarkin format).
-        - confidence, class_id, and mask are optional; missing fields are stored as None.
+    Explicit `labels` override `sv_detections.data['class_name']`.
     """
     from .detections import Detections, Detection
 
@@ -1079,88 +800,16 @@ def from_rfdetr(
     supervision_detections: Any,
     labels=None,
 ) -> "Detections":
-    """
-    Convert RF-DETR output to a unified PixelFlow Detections object.
-
-    Alias for from_supervision(). RF-DETR models return supervision library's
-    sv.Detections format, so this function provides a more discoverable name
-    for users working with RF-DETR who may not know the underlying format.
-
-    Args:
-        supervision_detections: RF-DETR output (sv.Detections from supervision).
-                               Expected to have attributes: xyxy (n,4),
-                               confidence (n,), class_id (n,), mask (optional).
-        labels: Optional label definitions for class name resolution.
-            Accepts three formats:
-            - List[str]: ["person", "car"] — index = class_id
-            - Dict[int, str]: {0: "person", 1: "car"} — key = class_id
-            - List[dict]: [{"id": 0, "name": "person"}] — rich format
-
-    Returns:
-        Detections: PixelFlow Detections container with converted Detection objects.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> from rfdetr import RFDETRMedium
-        >>> from PIL import Image
-        >>>
-        >>> # Load and run RF-DETR model
-        >>> model = RFDETRMedium()
-        >>> image = Image.open("image.jpg")
-        >>> rfdetr_output = model.predict(image, threshold=0.5)
-        >>>
-        >>> # Convert with COCO labels for meaningful names
-        >>> pf_detections = pf.from_rfdetr(rfdetr_output, labels=model.class_names)
-        >>> print(f"Detected {len(pf_detections)} objects")
-
-    Notes:
-        - This is an alias for from_supervision()
-        - RF-DETR returns supervision library's sv.Detections format
-        - Use this function name if you're working with RF-DETR specifically
-    """
+    """Convert RF-DETR output (`sv.Detections`) into `Detections` (alias for `from_supervision`)."""
     # Delegate to from_supervision for actual conversion
     return from_supervision(supervision_detections, labels=labels)
 
 
 def from_easyocr(easyocr_results: List[Any]):
-    """Convert EasyOCR readtext() output to a Detections object.
+    """Convert EasyOCR `readtext(..., detail=1)` results into `Detections`.
 
-    Args:
-        easyocr_results: The list returned by ``reader.readtext(...)``, called with
-            ``detail=1`` (the default) and ``output_format`` of 'standard', 'free_merge'
-            or 'dict'.
-
-    Returns:
-        Detections: One detection per text region -- the quadrilateral as EasyOCR read it in
-            `segments`, its axis-aligned hull in `bbox`, the recognized string in `text`.
-
-    Raises:
-        ValueError: If the results are plain strings, which carry no geometry to convert.
-
-    Example:
-        >>> import easyocr
-        >>> import pixelflow as pf
-        >>>
-        >>> reader = easyocr.Reader(['en'])
-        >>> detections = pf.from_easyocr(reader.readtext("sign.jpg"))
-        >>> for det in detections:
-        ...     print(det.text, det.bbox)
-
-    Notes:
-        - `class_id` and `class_name` stay None. OCR reads content, it does not pick a class
-          out of a vocabulary, and `text` is where the content belongs.
-        - The quad is kept because real-world text is rotated. For a horizontal line EasyOCR
-          emits the axis-aligned rectangle as four corners, so the quad adds nothing over
-          `bbox`; for a line off the horizontal it is the only record of the orientation.
-          Transforms move all four corners, so it survives rotation and flipping.
-        - `paragraph=True` merges lines and returns no confidence, so `confidence` is None
-          there. Note that confidence filters drop None-confidence detections.
-        - `detail=0` and ``output_format='json'`` both return strings rather than located
-          text and raise.
-        - A region EasyOCR located but read as an empty string is kept: the box was still
-          detected, and whether an empty read is worth keeping is the caller's call.
-        - Results with unusable geometry are skipped with a warning rather than aborting
-          the whole conversion.
+    Stores the 4-point quad in `segments`, its hull in `bbox`, and the string in `text`.
+    Raises `ValueError` on string-only (`detail=0` / `output_format='json'`) outputs.
     """
     from .detections import Detections
 
@@ -1211,7 +860,6 @@ def from_easyocr(easyocr_results: List[Any]):
 
 
 def _resize_mask(mask: np.ndarray, width: int, height: int) -> np.ndarray:
-    """Resize a boolean mask to (height, width) using nearest-neighbor interpolation."""
     if mask.shape[:2] == (height, width):
         return mask
     return cv2.resize(
@@ -1221,17 +869,6 @@ def _resize_mask(mask: np.ndarray, width: int, height: int) -> np.ndarray:
 
 
 def _decode_rle(rle: Dict[str, Any]) -> np.ndarray:
-    """Decode a COCO RLE dict to a boolean H×W numpy array.
-
-    Args:
-        rle (Dict[str, Any]): COCO RLE dictionary with 'counts' and 'size' keys.
-
-    Returns:
-        np.ndarray: Boolean mask array of shape (H, W).
-
-    Raises:
-        ImportError: If pycocotools is not installed.
-    """
     try:
         from pycocotools import mask as coco_mask
     except ImportError:
@@ -1248,53 +885,10 @@ def from_falcon_perception(
     image_size: Optional[tuple] = None,
     label: Optional[str] = None,
 ) -> "Detections":
-    """Convert Falcon Perception model output to a Detections object.
+    """Convert Falcon Perception local `AuxOutput` or server dict output into `Detections`.
 
-    Args:
-        output: AuxOutput object with 'bboxes_raw' attribute (local engine), or dict
-                with 'masks' key (falcon-perception FastAPI server output).
-        image_size: Image dimensions as (width, height). Required for local AuxOutput
-                   (bboxes are normalized). For dict format, used to resize masks
-                   if provided. Default is None.
-        label: Class label for all detections when using local AuxOutput format.
-               Pass the query string you gave the model, e.g. "cat". Default is None.
-
-    Returns:
-        Detections: Bounding boxes, optional boolean masks, class names, and metadata.
-
-    Raises:
-        ValueError: If output format is unrecognized.
-        ValueError: If output is AuxOutput and image_size is not provided.
-        ImportError: If COCO RLE masks are present but pycocotools is not installed.
-
-    Warns:
-        UserWarning: If bboxes_raw has odd length; last incomplete entry is dropped.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> from PIL import Image
-        >>> from falcon_perception import load_and_prepare_model, build_prompt_for_task
-        >>> from falcon_perception.paged_inference import PagedInferenceEngine
-        >>>
-        >>> model, tokenizer, args = load_and_prepare_model("perception", backend="torch")
-        >>> engine = PagedInferenceEngine(model, tokenizer, args)
-        >>> image = Image.open("photo.jpg")
-        >>> prompt = build_prompt_for_task(query="cat", task="detection")
-        >>> output = engine.generate(image=image, prompt=prompt, max_tokens=1024)
-        >>> detections = pf.from_falcon_perception(
-        ...     output, image_size=(image.width, image.height), label="cat"
-        ... )
-        >>> for det in detections:
-        ...     print(f"{det.class_name}: {det.bbox}")
-
-    Notes:
-        - Format auto-detected: AuxOutput has .bboxes_raw; dict format has 'masks' key.
-        - AuxOutput bboxes are normalized cxcywh, converted to pixel xyxy using image_size.
-        - Dict format bboxes are already pixel xyxy; image_size is ignored.
-        - Confidence scores are not provided by either format; stored as None.
-        - Class IDs for dict format assigned sequentially by label first-appearance.
-        - COCO RLE masks decoded to boolean H×W arrays (same format as Detectron2/YOLO).
-          Requires pycocotools: pip install pycocotools. Skipped if rle is None.
+    `image_size=(width, height)` is required for `AuxOutput` (normalized boxes) and
+    optional for dict responses (resizes decoded RLE masks, which require `pycocotools`).
     """
     from .detections import Detections, Detection
 

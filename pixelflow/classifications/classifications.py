@@ -1,13 +1,3 @@
-"""
-Core Classification Data Structures for Computer Vision Processing.
-
-A classification row is not a detection row. Three detections mean three objects;
-three classifications mean three competing answers about one image. Nothing here
-carries geometry, because the model did not localise anything - and a whole-image
-rectangle standing in for "no box" reads to every downstream consumer as a
-localisation that never happened.
-"""
-
 import copy as copy_module
 import json
 
@@ -19,38 +9,9 @@ __all__ = ["Classification", "Classifications"]
 
 
 class Classification:
-    """
-    One candidate answer about an image: a class, and how strongly the model backs it.
+    """One candidate image-level class prediction (`class_id`, optional `class_name`, raw `confidence`).
 
-    Identified by its `class_id` - the position it occupies in the vocabulary the model
-    was trained on. That number comes out of the weights and is always right. Its
-    `class_name` is metadata about that number, and metadata has to come from somewhere:
-    the checkpoint, or the caller. Where neither supplies it, `class_name` is None rather
-    than a plausible guess.
-
-    Args:
-        class_id (Optional[int]): Index of this class in the model's vocabulary.
-        class_name (Optional[str]): Human-readable name, when the model or caller supplies one.
-        confidence (Optional[float]): The score the model emitted for this class, rounded to
-            the shared precision in `pixelflow.validators`.
-        metadata (Optional[Dict[str, Any]]): Additional custom metadata.
-
-    Example:
-        >>> import pixelflow as pf
-        >>>
-        >>> pf.Classification(class_id=207, class_name="golden retriever", confidence=0.94)
-        >>>
-        >>> # Unnamed: the id still identifies it exactly
-        >>> unnamed = pf.Classification(class_id=207, confidence=0.94)
-        >>> unnamed.class_name is None
-        True
-
-    Notes:
-        - `confidence` is whatever the model emitted, reported as given. It is not
-          constrained to [0, 1]: a softmax probability, a raw logit and a cosine
-          similarity are all legitimate here, and only the caller knows which it is.
-        - `class_id` is meaningful only within the model that produced it. Two models'
-          index 5 are unrelated unless they share a vocabulary.
+    `confidence` is kept on the model's own scale (probability, logit, or similarity) and rounded to `CONFIDENCE_DECIMALS`.
     """
 
     def __init__(self,
@@ -66,12 +27,7 @@ class Classification:
         self.metadata = metadata
 
     def copy(self) -> "Classification":
-        """
-        Create an independent copy of this classification.
-
-        Returns:
-            Classification: A new classification with the same values and its own metadata.
-        """
+        """Return an independent copy with deep-copied `metadata`."""
         # The values were coerced and rounded on the way in, so re-running __init__ on
         # them is a guaranteed no-op. top_k and filter_by_confidence clone every retained
         # row, which made that no-op measurable on full 1000-class results. Same reasoning
@@ -83,23 +39,7 @@ class Classification:
         return twin
 
     def to_dict(self) -> Dict[str, Any]:
-        """
-        Convert Classification to dictionary format for JSON serialization and storage.
-
-        Returns:
-            Dict[str, Any]: The classification's class_id, class_name, confidence and
-                metadata. `class_name` is None when nothing supplied one, so a consumer
-                can tell "unnamed" from a real name.
-
-        Example:
-            >>> import pixelflow as pf
-            >>> pf.Classification(207, "golden retriever", 0.94).to_dict()
-            {'class_id': 207, 'class_name': 'golden retriever', 'confidence': 0.94, 'metadata': None}
-
-        Notes:
-            - `metadata` is the classification's own dictionary, not a copy. Treat
-              the result as read-only, or rebuild with `from_dict()`, which copies it
-        """
+        """Serialize to a JSON-safe dict (`metadata` is referenced directly; treat as read-only)."""
         return {
             "class_id": self.class_id,
             "class_name": self.class_name,
@@ -109,25 +49,7 @@ class Classification:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Classification":
-        """
-        Rebuild a Classification from the dictionary `to_dict()` produces.
-
-        Args:
-            data (Dict[str, Any]): A classification dictionary. Unknown keys are
-                ignored and missing keys take the constructor's defaults, so
-                dictionaries written by other pixelflow versions still read.
-
-        Returns:
-            Classification: A new classification with its own metadata.
-
-        Example:
-            >>> import pixelflow as pf
-            >>> row = pf.Classification(class_id=207, class_name="golden retriever", confidence=0.94)
-            >>> pf.Classification.from_dict(row.to_dict()).to_dict() == row.to_dict()
-            True
-            >>> pf.Classification.from_dict({"class_name": "cat"}).confidence is None
-            True
-        """
+        """Rebuild an independent `Classification` from a `to_dict()` dict, ignoring unknown keys."""
         return cls(**own(constructor_fields(cls, data)))
 
     def __repr__(self) -> str:
@@ -136,45 +58,9 @@ class Classification:
 
 
 class Classifications:
-    """
-    Container for the competing answers one model gave about one image.
+    """Collection of competing `Classification` candidates for one image.
 
-    Implements the same container protocols as `Detections` - `len()`, indexing,
-    iteration - but none of its spatial surface, because none of it means anything
-    here. What remains is ranking (`top1`, `top_k`) and thresholding
-    (`filter_by_confidence`), which are the two questions a classification result
-    actually answers.
-
-    Row order is never load-bearing: converters preserve whatever order the model
-    used, and `top1` is defined as the highest-scoring row rather than the first one.
-
-    Args:
-        classifications (Optional[List[Classification]]): Rows to start with.
-        inference_id (Optional[str]): Unique identifier for the inference session or batch.
-        metadata (Optional[Dict[str, Any]]): Additional custom metadata for the whole result.
-
-    Example:
-        >>> import pixelflow as pf
-        >>> from ultralytics import YOLO
-        >>>
-        >>> model = YOLO("yolo11n-cls.pt")
-        >>> result = pf.from_ultralytics_classification(model.predict("dog.jpg"))
-        >>>
-        >>> result.top1.class_name
-        'golden retriever'
-        >>> for c in result.top_k(5):
-        ...     print(f"{c.class_name}: {c.confidence}")
-        >>>
-        >>> # Multi-label CLIP: threshold rather than rank
-        >>> matches = result.filter_by_confidence(0.3)
-
-    Notes:
-        - Scores are reported exactly as the model emitted them. Nothing here
-          normalises, re-softmaxes, or assumes they sum to 1, so single-label
-          (softmax) and multi-label (independent similarity) results both survive
-          intact.
-        - Slicing returns a Classifications, so `result[:3]` and `result.top_k(3)`
-          agree on type.
+    Supports indexing/slicing, ranking (`top1`, `top_k`), thresholding (`filter_by_confidence`), and JSON round-trip.
     """
 
     def __init__(self,
@@ -186,19 +72,7 @@ class Classifications:
         self.metadata = metadata
 
     def add_classification(self, classification: Classification) -> None:
-        """
-        Add a Classification object to the collection.
-
-        Args:
-            classification (Classification): Candidate answer to add.
-
-        Example:
-            >>> import pixelflow as pf
-            >>> result = pf.Classifications()
-            >>> result.add_classification(pf.Classification(0, "cat", 0.7))
-            >>> len(result)
-            1
-        """
+        """Append a `Classification` candidate to the collection."""
         self.classifications.append(classification)
 
     def __len__(self) -> int:
@@ -208,21 +82,11 @@ class Classifications:
         return iter(self.classifications)
 
     def __getitem__(self, index) -> Union[Classification, "Classifications"]:
-        # A slice of a result is still a result, so it keeps the type and the
-        # identifiers with it. Detections returns a bare list here; that is a wart
-        # worth not reproducing.
         if isinstance(index, slice):
             return self._rebuild(self.classifications[index])
         return self.classifications[index]
 
     def _rebuild(self, rows: List[Classification]) -> "Classifications":
-        """Wrap `rows` in a Classifications carrying this one's identifiers.
-
-        `metadata` is copied rather than shared: a ranked or filtered result is a
-        separate object, and handing it the parent's dict let a write on one reach
-        the other. Every derived collection is built here so none of them can
-        rediscover that on its own.
-        """
         return Classifications(
             rows,
             inference_id=self.inference_id,
@@ -231,47 +95,14 @@ class Classifications:
 
     @property
     def top1(self) -> Optional[Classification]:
-        """
-        The highest-scoring answer, or None when there is nothing to rank.
-
-        Defined by score rather than by position, so it stays correct no matter what
-        order a converter produced. Rows carrying no confidence cannot win, since
-        there is nothing to compare them on.
-
-        Returns:
-            Optional[Classification]: The best-scoring row, or None if the collection
-                is empty or no row carries a confidence.
-
-        Example:
-            >>> result.top1.class_name
-            'golden retriever'
-        """
+        """Highest-scoring `Classification`, or `None` if empty or all rows are unscored."""
         scored = [c for c in self.classifications if c.confidence is not None]
         if not scored:
             return None
         return max(scored, key=lambda c: c.confidence)
 
     def top_k(self, n: int) -> "Classifications":
-        """
-        The `n` highest-scoring answers, best first.
-
-        Args:
-            n (int): How many rows to keep. Fewer are returned if the collection is
-                smaller.
-
-        Returns:
-            Classifications: A new collection, sorted by confidence descending.
-
-        Example:
-            >>> for c in result.top_k(5):
-            ...     print(c.class_name, c.confidence)
-
-        Notes:
-            - Rows with no confidence sort last rather than raising.
-            - Ranking is the right question for a single-label model. For multi-label
-              scores, where the number of true labels varies per image,
-              `filter_by_confidence` is the one that answers it.
-        """
+        """Return a new `Classifications` with the `n` highest-scoring rows (unscored rows sort last)."""
         # Unscored rows sort to the bottom rather than raising on the comparison.
         ranked = sorted(
             self.classifications,
@@ -281,48 +112,17 @@ class Classifications:
         return self._rebuild([c.copy() for c in ranked[:n]])
 
     def filter_by_confidence(self, threshold: float) -> "Classifications":
-        """
-        Keep the answers scoring at or above `threshold`.
-
-        Args:
-            threshold (float): Minimum score to keep.
-
-        Returns:
-            Classifications: A new collection containing the rows that clear it.
-
-        Example:
-            >>> # CLIP zero-shot: however many labels genuinely match
-            >>> matches = result.filter_by_confidence(0.3)
-
-        Notes:
-            - Rows with no confidence are excluded, matching `Detections`.
-            - Input order is preserved; this ranks nothing.
-        """
+        """Return a new `Classifications` keeping rows with `confidence >= threshold` in input order."""
         kept = [c.copy() for c in self.classifications
                 if c.confidence is not None and c.confidence >= threshold]
         return self._rebuild(kept)
 
     def copy(self) -> "Classifications":
-        """
-        Create a deep copy of the collection.
-
-        Returns:
-            Classifications: A new collection, independent of this one.
-        """
+        """Return an independent deep copy of the collection."""
         return self._rebuild([c.copy() for c in self.classifications])
 
     def to_dict(self) -> List[Dict[str, Any]]:
-        """
-        Convert all classifications to a list of dictionaries.
-
-        Returns:
-            List[Dict[str, Any]]: One dictionary per candidate answer, in the order
-                they are held.
-
-        Example:
-            >>> import pandas as pd
-            >>> df = pd.DataFrame(result.to_dict())
-        """
+        """Convert all classification rows to a list of `Classification.to_dict()` dicts."""
         return [c.to_dict() for c in self.classifications]
 
     def to_json(self, indent: Optional[int] = 4) -> str:
@@ -331,50 +131,12 @@ class Classifications:
 
     @classmethod
     def from_dict(cls, items: List[Dict[str, Any]]) -> "Classifications":
-        """
-        Rebuild a Classifications collection from the list `to_dict()` produces.
-
-        Args:
-            items (List[Dict[str, Any]]): Classification dictionaries, each read
-                with `Classification.from_dict`.
-
-        Returns:
-            Classifications: A new collection holding the rows in the order given.
-
-        Example:
-            >>> import pixelflow as pf
-            >>> result = pf.from_scores([0.1, 0.9], labels=["cat", "dog"])
-            >>> restored = pf.Classifications.from_dict(result.to_dict())
-            >>> restored.top1.class_name
-            'dog'
-
-        Notes:
-            - `to_dict()` writes the rows only. The collection's own `inference_id`
-              and `metadata` are not part of it, so they come back as None; set
-              them on the result if you stored them yourself.
-        """
+        """Rebuild a `Classifications` collection from a list of `to_dict()` dicts (rows only)."""
         return cls([Classification.from_dict(item) for item in items])
 
     @classmethod
     def from_json(cls, text: Union[str, bytes]) -> "Classifications":
-        """
-        Rebuild a Classifications collection from the JSON string `to_json()` produces.
-
-        Args:
-            text (Union[str, bytes]): JSON array of classification dictionaries.
-
-        Returns:
-            Classifications: A new collection holding the rows in the order given.
-
-        Raises:
-            json.JSONDecodeError: If `text` is not valid JSON.
-
-        Example:
-            >>> import pixelflow as pf
-            >>> result = pf.from_scores([0.1, 0.9], labels=["cat", "dog"])
-            >>> pf.Classifications.from_json(result.to_json()).top1.class_name
-            'dog'
-        """
+        """Rebuild a `Classifications` collection from a `to_json()` string or bytes."""
         return cls.from_dict(json.loads(text))
 
     def __repr__(self) -> str:

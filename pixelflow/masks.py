@@ -1,18 +1,4 @@
-"""Raster masks to polygons.
-
-Segmentation models answer in pixels - a boolean ``H x W`` raster per object - while
-everything that stores, edits or transmits an outline wants a polygon. This module is
-the bridge, and it settles the one question a bridge has to settle: where exactly a
-polygon vertex sits relative to the pixels it encloses.
-
-The convention is pixel corners. Pixel ``(row i, column j)`` covers the square from
-``x = j`` to ``x = j + 1`` and ``y = i`` to ``y = i + 1``, and the polygon runs along
-the outside edges of the pixels it encloses. A mask covering columns 10..19 therefore
-spans ``x = 10`` to ``x = 20``, which is the same box ``[x1, y1, x2, y2]`` describes
-for that object. Tracing through pixel centres instead - what ``cv2.findContours``
-returns - shrinks every object by half a pixel on each side and turns a one-pixel-wide
-line into a polygon of zero area.
-"""
+"""Raster-to-polygon conversion on pixel-corner coordinates (pixel `(r, c)` spans `[c, c+1] x [r, r+1]`)."""
 
 import cv2
 import numpy as np
@@ -23,13 +9,6 @@ __all__ = ["mask_to_polygon", "simplify_polygon"]
 
 
 def _trace_outline(region: np.ndarray) -> np.ndarray:
-    """
-    Trace the outer boundary of one connected region along its pixel corners.
-
-    Returns ``(N, 2)`` int32 ``(x, y)`` points in doubled coordinates: pixel corners
-    land on even numbers and the midpoints of pixel edges on odd ones, so the caller
-    halves the result. Staying in integers until then keeps every vertex exact.
-    """
     height, width = region.shape
 
     # Each pixel becomes a 3x3 block on a (2H+1, 2W+1) grid: its centre at an
@@ -55,15 +34,6 @@ def _trace_outline(region: np.ndarray) -> np.ndarray:
 
 
 def _simplify_outline(outline: np.ndarray, epsilon: float) -> np.ndarray:
-    """
-    Douglas-Peucker on a closed outline, with its four extreme vertices pinned.
-
-    Simplifying the loop as a whole is free to drop the leftmost or topmost vertex
-    whenever it lies within `epsilon` of the result, which pulls the polygon's
-    bounding box inside the mask's. Cutting the loop at one vertex per side and
-    simplifying each arc between them keeps those vertices, so the box around the
-    polygon is exactly the box around the mask at any tolerance.
-    """
     xs, ys = outline[:, 0], outline[:, 1]
 
     def extreme(primary, secondary):
@@ -90,71 +60,9 @@ def _simplify_outline(outline: np.ndarray, epsilon: float) -> np.ndarray:
 
 
 def mask_to_polygon(mask, tolerance: float = 1.5):
-    """
-    Convert one raster mask into one polygon outlining its largest region.
+    """Trace a 2D mask's largest 4-connected region along pixel corners into `[[x, y], ...]` (or `None` if empty).
 
-    Traces the outer boundary of the largest connected region along its pixel
-    corners, then reduces the vertex count with Douglas-Peucker simplification.
-    The result is in the shape `Detection.segments` holds, so it can be assigned
-    directly.
-
-    Args:
-        mask: 2D array of shape `(H, W)`. Non-zero pixels are the object, so a
-              boolean mask and a 0/255 uint8 mask behave the same. A probability
-              map must be thresholded by the caller first.
-        tolerance (float): Maximum distance in pixels a simplified edge may stray
-                          from the traced outline. Range: [0.0, inf). `0` keeps
-                          the exact pixel staircase and only removes points on
-                          straight runs. Default is 1.5.
-
-    Returns:
-        Optional[List[List[float]]]: The polygon as `[[x, y], ...]` in the mask's own
-            pixel coordinates, not closed (the first point is not repeated at the
-            end). None if the mask is empty.
-
-    Raises:
-        ValueError: If `mask` is not 2D, or `tolerance` is negative.
-
-    Example:
-        >>> import numpy as np
-        >>> import pixelflow as pf
-        >>>
-        >>> mask = np.zeros((480, 640), dtype=bool)
-        >>> mask[100:200, 50:300] = True
-        >>>
-        >>> # A rectangle comes back as its four pixel corners
-        >>> pf.mask_to_polygon(mask)
-        [[50.0, 100.0], [50.0, 200.0], [300.0, 200.0], [300.0, 100.0]]
-        >>>
-        >>> # Exact outline, every stair of the pixel boundary kept
-        >>> outline = pf.mask_to_polygon(mask, tolerance=0)
-        >>>
-        >>> # Assign straight to a detection
-        >>> detection = pf.Detection(bbox=[50, 100, 300, 200])
-        >>> detection.segments = pf.mask_to_polygon(mask)
-
-    Notes:
-        - Coordinates are pixel corners: a mask covering columns 10..19 spans
-          x = 10 to x = 20, so the polygon's bounding box equals the mask's
-        - One polygon per mask. Holes are filled and every region but the largest
-          is dropped, because `segments` holds a single outline
-        - Regions are 4-connected: pixels touching only at a corner are separate
-          regions. A region that pinches to a single corner still yields one
-          outline, which touches itself at that corner
-        - Simplification only removes vertices, and never the outermost one on
-          each side, so the remaining points are exact pixel corners and the
-          bounding box is exact at any tolerance
-        - The pixel staircase on a slanted edge is itself about one pixel of
-          noise. Below a tolerance of roughly 1.5 the stairs survive and a large
-          object keeps hundreds of points; at 1.5 it keeps tens
-        - No object is too small: a one-pixel mask returns the four corners of
-          that pixel at any tolerance, because the extreme vertices are kept
-
-    Performance Notes:
-        - One pass over the frame finds the occupied area; all other work is
-          proportional to that area, not the image
-        - In a 1920x1281 mask: well under 1 ms for a 20 px object, around 5 ms
-          for one 1000 px across
+    Simplifies with Douglas-Peucker within `tolerance` px while pinning extreme vertices so the bbox stays exact.
     """
     mask = np.asarray(mask)
     if mask.ndim != 2:
@@ -185,22 +93,9 @@ def mask_to_polygon(mask, tolerance: float = 1.5):
 
 
 def simplify_polygon(polygon_points, tolerance: float = 2.0, preserve_topology: bool = True):
-    """
-    Reduce the number of points in one polygon with Douglas-Peucker simplification.
+    """Simplify a polygon with Douglas-Peucker (`tolerance` in px) and return unclosed `[[x, y], ...]`.
 
-    Args:
-        polygon_points: The polygon as a sequence of (x, y) points. A closing point
-                        that repeats the first one is accepted and dropped.
-        tolerance (float): Maximum distance in pixels a simplified edge may stray from
-                           the original outline (higher = more simplified).
-        preserve_topology (bool): Accepted for backwards compatibility and ignored.
-                                  Plain Douglas-Peucker can, on a thin shape and a
-                                  large tolerance, produce an outline that crosses
-                                  itself.
-
-    Returns:
-        List[List[float]]: The simplified polygon as ``[[x, y], ...]`` at the shared
-            precision, not closed.
+    `preserve_topology` is accepted for backwards compatibility and ignored.
     """
     points = np.asarray(polygon_points, dtype=np.float32).reshape(-1, 2)
     if len(points) > 1 and np.array_equal(points[0], points[-1]):
@@ -213,17 +108,7 @@ def simplify_polygon(polygon_points, tolerance: float = 2.0, preserve_topology: 
 
 
 def shift_masks(masks, dx, dy, canvas_shape=None):
-    """Move a detection's masks by ``(dx, dy)`` pixels.
-
-    A polygon mask (a list of points) is offset. A raster mask is pasted onto an all-False
-    canvas of ``canvas_shape`` (``(height, width)``) with its top-left corner at
-    ``(dx, dy)`` rounded to whole pixels, cut where it runs past the canvas (offsets may be
-    negative); without
-    ``canvas_shape`` it is kept as it is. Anything else is kept as is.
-
-    Used wherever masks made for a part of an image (a slice, a crop) go back onto the
-    whole image.
-    """
+    """Offset polygon masks by `(dx, dy)` and paste raster masks onto a `canvas_shape` `(H, W)` canvas."""
     if masks is None:
         return None
     shifted = []
