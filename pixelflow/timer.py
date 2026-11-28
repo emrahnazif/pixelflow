@@ -110,7 +110,6 @@ class TimeTracker:
         }
 
     def _calculate_duration(self, start_time: float, end_time: float) -> float:
-        """Seconds between two timestamps, rounded to microseconds to avoid float noise."""
         return round(end_time - start_time, 6)
 
     def reset(self, tracker_ids: Optional[List[int]] = None):
