@@ -756,6 +756,71 @@ class TestSpotlightAnnotator:
             pf.annotate.spotlight(vivid.copy(), dets, shape="triangle")
 
 
+class TestContourRingsAnnotator:
+
+    def test_contour_rings_draws_padded_rings_outside_polygon(self):
+        poly = [[90, 90], [150, 90], [150, 150], [90, 150]]
+        dets = pf.Detections([pf.Detection(bbox=[90, 90, 150, 150], segments=poly, class_id=0)])
+        base = canvas(240, 240)
+        out = pf.annotate.contour_rings(
+            base.copy(), dets, rings=5, padding=8, spacing=6, dashes=5, duty=0.6,
+            colors=[(0, 255, 200)],
+        )
+        # Rings sit outside the polygon (nothing drawn in the interior center)
+        assert np.all(out[105:135, 105:135] == 0)
+        assert marked(base, out) > 0
+
+    def test_contour_rings_rotates_from_explicit_t_and_total_time(self):
+        poly = [[80, 80], [160, 80], [160, 160], [80, 160]]
+        d0 = pf.Detections([pf.Detection(bbox=[80, 80, 160, 160], segments=poly, class_id=0, total_time=0.0, first_seen_time=0.0)])
+        d1 = pf.Detections([pf.Detection(bbox=[80, 80, 160, 160], segments=poly, class_id=0, total_time=0.5, first_seen_time=0.0)])
+
+        # Automatic animation from det.total_time (no explicit t needed)
+        f0 = pf.annotate.contour_rings(canvas(240, 240), d0, rings=3, speed=0.5)
+        f1 = pf.annotate.contour_rings(canvas(240, 240), d1, rings=3, speed=0.5)
+        assert not np.array_equal(f0, f1)
+
+        # Explicit t overrides det.total_time cleanly
+        ft = pf.annotate.contour_rings(canvas(240, 240), d0, rings=3, speed=0.5, t=0.5)
+        assert np.array_equal(f1, ft)
+
+    def test_contour_rings_custom_specs_glow_and_validation(self):
+        dets = detections([[70, 70, 170, 170]])
+        custom = [
+            {"offset": 6, "dashes": 5, "duty": 0.6, "speed": 0.8, "thickness": 3, "color": (0, 255, 200)},
+            {"offset": 14, "dashes": 5, "duty": 0.45, "speed": -0.3, "thickness": 2, "opacity": 0.6, "color": (255, 60, 160)},
+        ]
+        out = pf.annotate.contour_rings(canvas(240, 240), dets, rings=custom, t=0.25, glow=12, reveal=0.5)
+        assert marked(canvas(240, 240), out) > 0
+
+        with pytest.raises(ValueError, match="shape"):
+            pf.annotate.contour_rings(canvas(), dets, shape="hex")
+
+    def test_contour_rings_merge_same_class_only(self):
+        # Two boxes 12px apart (x=40..100 and x=112..172) with offset=10 -> buffered rings
+        # overlap in the middle gap (x=100..112). merge=True fuses same-class rings so
+        # no ring lines cross the gap center, while different classes keep crossing rings.
+        same = pf.Detections([
+            pf.Detection(bbox=[40, 60, 100, 160], class_id=0, class_name="person"),
+            pf.Detection(bbox=[112, 60, 172, 160], class_id=0, class_name="person"),
+        ])
+        diff = pf.Detections([
+            pf.Detection(bbox=[40, 60, 100, 160], class_id=0, class_name="person"),
+            pf.Detection(bbox=[112, 60, 172, 160], class_id=1, class_name="car"),
+        ])
+        spec = [{"offset": 10, "dashes": 0, "duty": 1.0, "speed": 0.0, "thickness": 2}]
+        unmerged = pf.annotate.contour_rings(canvas(240, 240), same, rings=spec, merge=False)
+        merged_same = pf.annotate.contour_rings(canvas(240, 240), same, rings=spec, merge=True)
+        merged_diff = pf.annotate.contour_rings(canvas(240, 240), diff, rings=spec, merge=True)
+
+        # Midpoint vertical gap (y=90..130, x=102..110) has lines when unmerged or different class,
+        # but is completely clean when same-class rings fuse into one outer hull.
+        assert int(unmerged[90:130, 101:111].max()) > 0
+        assert int(merged_same[90:130, 101:111].max()) == 0
+        assert int(merged_diff[90:130, 101:111].max()) > 0
+
+
+
 
 
 

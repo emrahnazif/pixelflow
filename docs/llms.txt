@@ -39,6 +39,7 @@ https://emrah.fr/pixelflow/.
 - [Blur](visualization/blur.md): Blur people, faces or license plates inside their boxes with pf.annotate.blur, to hide identities before an image is shared.
 - [Box](visualization/box.md): Draw the outline of each detection's bounding box, colored by class, with pf.annotate.box.
 - [Classification](visualization/classification.md): Write an image classifier's top classes and scores in a corner of the image with pf.annotate.classification.
+- [Contour Rings](visualization/contour-rings.md): Draw padded concentric rotating dashed contour rings around masks, polygons or boxes with pf.annotate.contour_rings.
 - [Crossings](visualization/crossings.md): Draw the counting lines of a Crossings object with their in and out counts on each video frame, with pf.annotate.crossings.
 - [Filled box](visualization/filled-box.md): Fill each detection's bounding box with a see-through color, with pf.annotate.filled_box.
 - [Glow](visualization/glow.md): Draw a fast quarter-resolution additive neon glow around masks, polygons or boxes with pf.annotate.glow.
