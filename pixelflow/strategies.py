@@ -431,11 +431,8 @@ def _check_single_strategy(
         get_anchor_position : Provides anchor coordinates used by point strategies
     """
     x1, y1, x2, y2 = bbox
-    
-    # Create bbox polygon for geometric operations
-    bbox_poly = box(x1, y1, x2, y2)
-    
-    # Check based on strategy
+
+    # Check based on strategy (only allocate Shapely box for region strategies)
     if strategy == STRATEGY_CENTER:
         center = Point((x1 + x2) / 2, (y1 + y2) / 2)
         return region.contains(center)
@@ -477,12 +474,13 @@ def _check_single_strategy(
         return all(region.contains(corner) for corner in corners)
         
     elif strategy == STRATEGY_OVERLAP:
-        return region.intersects(bbox_poly)
+        return region.intersects(box(x1, y1, x2, y2))
         
     elif strategy == STRATEGY_CONTAINS:
-        return region.contains(bbox_poly)
+        return region.contains(box(x1, y1, x2, y2))
         
     elif strategy == STRATEGY_PERCENTAGE:
+        bbox_poly = box(x1, y1, x2, y2)
         if region.intersects(bbox_poly):
             intersection = region.intersection(bbox_poly)
             overlap_ratio = intersection.area / bbox_poly.area

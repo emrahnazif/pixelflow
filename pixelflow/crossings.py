@@ -748,7 +748,17 @@ class Crossing:
                 # Clear history for trackers that move away from the line
                 if tracker_id in self.crossing_state_history:
                     self.crossing_state_history[tracker_id].clear()
+                if tracker_id in self.tracker_positions:
+                    self.tracker_positions[tracker_id].clear()
                 continue
+
+            # Record position while tracking near the line so minimum_distance has
+            # trajectory history before the crossing frame (including first crossings).
+            if self.minimum_distance > 0:
+                positions = self.tracker_positions[tracker_id]
+                positions.append(point)
+                if len(positions) > 10:
+                    positions.pop(0)
             
             side = self._point_side_of_line(point)
             
@@ -906,11 +916,11 @@ class Crossing:
             return True  # No distance requirement
             
         positions = self.tracker_positions[tracker_id]
-        positions.append(current_point)
-        
-        # Keep only last few positions to avoid memory issues
-        if len(positions) > 10:
-            positions.pop(0)
+        if not positions or positions[-1] != current_point:
+            positions.append(current_point)
+            # Keep only last few positions to avoid memory issues
+            if len(positions) > 10:
+                positions.pop(0)
         
         if len(positions) < 2:
             return True  # Need at least 2 positions to calculate distance
@@ -1407,15 +1417,17 @@ class Crossings:
         # Validate override strategy if provided
         if strategy is not None:
             strategy = _validate_point_anchor(strategy)
-        
+
+        # Reset per-frame crossing events before evaluating lines so repeated calls
+        # do not accumulate duplicate events on the same Detection objects.
+        for detection in results.detections:
+            detection.line_crossings = []
+
         for crossing in self.crossings:
             crossed_in, crossed_out = crossing.trigger(results, strategy)
             
             # Update detections with crossing info
             for i, detection in enumerate(results.detections):
-                if not hasattr(detection, 'line_crossings'):
-                    detection.line_crossings = []
-                
                 if crossed_in[i]:
                     detection.line_crossings.append({
                         'line_id': crossing.line_id,

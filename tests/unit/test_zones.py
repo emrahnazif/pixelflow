@@ -489,3 +489,49 @@ class TestZoneCrossingEdgeCases:
         # Properties should be preserved
         updated_confidences = [d.confidence for d in updated]
         assert updated_confidences == original_confidences
+
+    def test_crossing_minimum_distance_enforced_on_first_crossing(self):
+        """A small jitter across the line must not count on the first crossing either."""
+        crossings = pf.Crossings()
+        line = crossings.add_crossing(
+            start=(0, 100), end=(200, 100), line_id="gate",
+            minimum_distance=20.0, debounce_time=0,
+        )
+
+        # Jitter 4 px across y=100 (center y=98 -> y=102): below minimum_distance=20
+        d1 = pf.Detections()
+        d1.add_detection(pf.Detection(bbox=[90, 88, 110, 108], tracker_id=1))
+        d2 = pf.Detections()
+        d2.add_detection(pf.Detection(bbox=[90, 92, 110, 112], tracker_id=1))
+        crossings.update(d1)
+        crossings.update(d2)
+        assert line.in_count + line.out_count == 0
+
+        # Real 40 px movement across y=100 (center y=80 -> y=120): above minimum_distance=20
+        d3 = pf.Detections()
+        d3.add_detection(pf.Detection(bbox=[90, 70, 110, 90], tracker_id=2))
+        d4 = pf.Detections()
+        d4.add_detection(pf.Detection(bbox=[90, 110, 110, 130], tracker_id=2))
+        crossings.update(d3)
+        crossings.update(d4)
+        assert line.in_count + line.out_count == 1
+        assert len(d4[0].line_crossings) == 1
+
+    def test_crossings_update_clears_stale_line_crossings(self):
+        """Calling Crossings.update resets line_crossings rather than accumulating duplicates."""
+        crossings = pf.Crossings()
+        crossings.add_crossing(
+            start=(0, 100), end=(200, 100), line_id="gate",
+            minimum_distance=0.0, debounce_time=0,
+        )
+        d1 = pf.Detections()
+        d1.add_detection(pf.Detection(bbox=[90, 70, 110, 90], tracker_id=1))
+        d2 = pf.Detections()
+        d2.add_detection(pf.Detection(bbox=[90, 110, 110, 130], tracker_id=1))
+        crossings.update(d1)
+        crossings.update(d2)
+        assert len(d2[0].line_crossings) == 1
+
+        # Calling update again on the same object on the same side clears the old event
+        crossings.update(d2)
+        assert d2[0].line_crossings == []
