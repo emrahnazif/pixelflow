@@ -9,6 +9,10 @@ injection into Detections class for seamless chaining operations.
 
 from typing import List, Union, Optional, Any
 
+import numpy as np
+
+from pixelflow.arrays import box_iou_batch
+
 __all__ = [
     "filter_by_confidence", "filter_by_class_id", "filter_by_class_name", "remap_class_ids",
     "filter_by_size", "filter_by_dimensions", "filter_by_aspect_ratio",
@@ -82,7 +86,7 @@ def filter_by_confidence(self, threshold: float) -> 'Detections':
     filtered_detections = self.__class__()
     for detection in self.detections:
         if detection.confidence is not None and detection.confidence >= threshold:
-            filtered_detections.add_detection(detection.copy())
+            filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -104,7 +108,7 @@ def filter_by_class_id(
     for detection in self.detections:
         matched = detection.class_id is not None and detection.class_id in target_ids
         if (matched and not exclude) or (not matched and exclude):
-            filtered_detections.add_detection(detection.copy())
+            filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -139,7 +143,7 @@ def filter_by_class_name(
             matched = detection.class_name.casefold() in target_names
 
         if (matched and not exclude) or (not matched and exclude):
-            filtered_detections.add_detection(detection.copy())
+            filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -159,7 +163,7 @@ def remap_class_ids(
 
     remapped_detections = self.__class__()
     for detection in self.detections:
-        new_detection = detection.copy()
+        new_detection = detection.copy(share_masks=True)
         if new_detection.class_id is not None and new_detection.class_id in source_ids:
             new_detection.class_id = to_id
             new_detection.class_name = to_name
@@ -211,7 +215,7 @@ def filter_by_size(self, min_area: Optional[float] = None, max_area: Optional[fl
         if max_area is not None and area > max_area:
             continue
 
-        filtered_detections.add_detection(detection.copy())
+        filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -271,7 +275,7 @@ def filter_by_dimensions(self, min_width: Optional[float] = None, max_width: Opt
         if max_height is not None and height > max_height:
             continue
             
-        filtered_detections.add_detection(detection.copy())
+        filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -331,7 +335,7 @@ def filter_by_aspect_ratio(self, min_ratio: Optional[float] = None, max_ratio: O
         if max_ratio is not None and aspect_ratio > max_ratio:
             continue
             
-        filtered_detections.add_detection(detection.copy())
+        filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -382,13 +386,13 @@ def filter_by_zones(self, zone_ids: Union[str, int, List[Union[str, int]]], excl
         if not hasattr(detection, 'zones') or detection.zones is None:
             # If no zone info, include only if we're excluding zones
             if exclude:
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
         else:
             # Check if detection is in any of the specified zones
             in_specified_zones = any(z in zone_ids for z in detection.zones)
             
             if (in_specified_zones and not exclude) or (not in_specified_zones and exclude):
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
                 
     return filtered_detections
 
@@ -459,35 +463,35 @@ def filter_by_position(self, region: str, margin_percent: float = 0.1,
             # Center region (excluding margins from all sides)
             if (margin_x <= center_x <= frame_width - margin_x and
                 margin_y <= center_y <= frame_height - margin_y):
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
                 
         elif region == "edge":
             # Edge region (within margins from any side)
             if (center_x < margin_x or center_x > frame_width - margin_x or
                 center_y < margin_y or center_y > frame_height - margin_y):
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
                 
         elif region == "top":
             if center_y < margin_y:
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
                 
         elif region == "bottom":
             if center_y > frame_height - margin_y:
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
                 
         elif region == "left":
             if center_x < margin_x:
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
                 
         elif region == "right":
             if center_x > frame_width - margin_x:
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
                 
         elif region == "corners":
             # Corners are both edge horizontally AND vertically
             if ((center_x < margin_x or center_x > frame_width - margin_x) and
                 (center_y < margin_y or center_y > frame_height - margin_y)):
-                filtered_detections.add_detection(detection.copy())
+                filtered_detections.add_detection(detection.copy(share_masks=True))
         else:
             raise ValueError(f"Invalid region '{region}'. Valid options are: center, edge, top, bottom, left, right, corners")
             
@@ -559,7 +563,7 @@ def filter_by_relative_size(self, min_percent: Optional[float] = None, max_perce
         if max_percent is not None and relative_size > max_percent:
             continue
             
-        filtered_detections.add_detection(detection.copy())
+        filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -603,7 +607,7 @@ def filter_by_tracking_duration(self, min_seconds: Optional[float] = None, max_s
         if max_seconds is not None and duration > max_seconds:
             continue
             
-        filtered_detections.add_detection(detection.copy())
+        filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -645,7 +649,7 @@ def filter_by_first_seen_time(self, start_time: Optional[float] = None, end_time
         if end_time is not None and first_seen > end_time:
             continue
             
-        filtered_detections.add_detection(detection.copy())
+        filtered_detections.add_detection(detection.copy(share_masks=True))
     return filtered_detections
 
 
@@ -683,214 +687,87 @@ def filter_tracked_objects(self, require_tracker_id: bool = True) -> 'Detections
         has_tracker = detection.tracker_id is not None
         
         if (require_tracker_id and has_tracker) or (not require_tracker_id and not has_tracker):
-            filtered_detections.add_detection(detection.copy())
+            filtered_detections.add_detection(detection.copy(share_masks=True))
             
     return filtered_detections
 
 
-def _calculate_iou(bbox1: List[float], bbox2: List[float]) -> float:
-    """
-    Calculate Intersection over Union (IoU) between two bounding boxes.
-    
-    Args:
-        bbox1 (List[float]): First bounding box in XYXY format [x1, y1, x2, y2].
-        bbox2 (List[float]): Second bounding box in XYXY format [x1, y1, x2, y2].
-        
-    Returns:
-        float: IoU value in range [0.0, 1.0]. Higher values indicate greater overlap.
-    
-    Example:
-        >>> bbox_a = [100, 100, 200, 200]  # 100x100 box
-        >>> bbox_b = [150, 150, 250, 250]  # Overlapping 100x100 box
-        >>> iou = _calculate_iou(bbox_a, bbox_b)
-        >>> print(f"IoU: {iou:.3f}")  # IoU: 0.143
-        >>> 
-        >>> # Perfect overlap
-        >>> identical_iou = _calculate_iou(bbox_a, bbox_a)
-        >>> print(f"Identical IoU: {identical_iou}")  # 1.0
-    
-    Notes:
-        - Returns 0.0 for non-overlapping boxes
-        - Returns 1.0 for identical boxes
-        - Used internally by duplicate removal and overlap filtering functions
-        - Handles edge cases (zero area boxes, no intersection)
-    """
-    # Calculate intersection coordinates
-    x1_inter = max(bbox1[0], bbox2[0])
-    y1_inter = max(bbox1[1], bbox2[1])
-    x2_inter = min(bbox1[2], bbox2[2])
-    y2_inter = min(bbox1[3], bbox2[3])
-    
-    # Check if there's any intersection
-    if x2_inter <= x1_inter or y2_inter <= y1_inter:
-        return 0.0
-        
-    # Calculate intersection area
-    intersection_area = (x2_inter - x1_inter) * (y2_inter - y1_inter)
-    
-    # Calculate union area
-    bbox1_area = (bbox1[2] - bbox1[0]) * (bbox1[3] - bbox1[1])
-    bbox2_area = (bbox2[2] - bbox2[0]) * (bbox2[3] - bbox2[1])
-    union_area = bbox1_area + bbox2_area - intersection_area
-    
-    # Avoid division by zero
-    if union_area == 0:
-        return 0.0
-        
-    return intersection_area / union_area
-
-
 def remove_duplicates(self, iou_threshold: float = 0.8, keep: str = 'first') -> 'Detections':
+    """Remove duplicate or overlapping detections with IoU >= `iou_threshold`.
+
+    `keep` picks which detection survives each overlapping group:
+    `'first'`, `'last'`, or `'highest_confidence'` (treating `None` as 0.0).
     """
-    Remove duplicate or highly overlapping detections using Non-Maximum Suppression.
-    
-    Identifies groups of overlapping detections and keeps only one detection per group
-    based on the specified strategy. Essential for cleaning up multi-model outputs
-    or removing redundant detections.
-    
-    Args:
-        iou_threshold (float): IoU threshold for considering detections as duplicates.
-                              Range: [0.0, 1.0]. Higher values are more restrictive.
-                              Default is 0.8.
-        keep (str): Strategy for selecting which detection to keep from each group.
-                   Options: 'first', 'last', 'highest_confidence'. Default is 'first'.
-        
-    Returns:
-        Detections: New Detections object with duplicate detections removed.
-    
-    Raises:
-        ValueError: If keep parameter is not one of the valid options.
-    
-    Example:
-        >>> # Remove highly overlapping detections (conservative)
-        >>> cleaned = detections.remove_duplicates(iou_threshold=0.8, keep='first')
-        >>> 
-        >>> # Aggressive duplicate removal, keep best confidence
-        >>> best_only = detections.remove_duplicates(
-        ...     iou_threshold=0.5, keep='highest_confidence'
-        ... )
-        >>> 
-        >>> # Remove exact duplicates only
-        >>> exact_clean = detections.remove_duplicates(iou_threshold=0.95, keep='last')
-    
-    Notes:
-        - Groups detections by IoU overlap and keeps one per group
-        - 'highest_confidence' strategy treats None confidence as 0.0
-        - Processes detections in order, marking overlapping groups efficiently
-        - Essential post-processing step for ensemble models or multiple detectors
-        
-    Performance Notes:
-        - O(n²) complexity for overlap detection
-        - Efficient early termination for processed detections
-        - Memory efficient with in-place processing tracking
-    """
-    if keep not in ['first', 'last', 'highest_confidence']:
+    if keep not in ('first', 'last', 'highest_confidence'):
         raise ValueError("keep must be 'first', 'last', or 'highest_confidence'")
-        
+
     filtered_detections = self.__class__()
-    processed_indices = set()
-    
-    for i, detection_i in enumerate(self.detections):
-        if i in processed_indices or detection_i.bbox is None:
+    valid_indices = [i for i, d in enumerate(self.detections) if d.bbox is not None]
+    if not valid_indices:
+        return filtered_detections
+
+    boxes = np.array([self.detections[i].bbox for i in valid_indices], dtype=np.float64)
+    iou_matrix = box_iou_batch(boxes, boxes)
+
+    n = len(valid_indices)
+    processed = np.zeros(n, dtype=bool)
+
+    for pos_i in range(n):
+        if processed[pos_i]:
             continue
-            
-        # Find all detections that overlap with this one
-        overlapping_group = [i]
-        
-        for j, detection_j in enumerate(self.detections[i+1:], start=i+1):
-            if j in processed_indices or detection_j.bbox is None:
-                continue
-                
-            iou = _calculate_iou(detection_i.bbox, detection_j.bbox)
-            if iou >= iou_threshold:
-                overlapping_group.append(j)
-        
-        # Decide which detection to keep from the overlapping group
+
+        matches = np.flatnonzero((iou_matrix[pos_i, pos_i + 1:] >= iou_threshold) & ~processed[pos_i + 1:])
+        group_positions = [pos_i] + [pos_i + 1 + int(m) for m in matches]
+
         if keep == 'first':
-            keep_index = overlapping_group[0]
+            keep_pos = group_positions[0]
         elif keep == 'last':
-            keep_index = overlapping_group[-1]
+            keep_pos = group_positions[-1]
         else:  # highest_confidence
-            best_detection = None
-            keep_index = overlapping_group[0]
-            best_confidence = -1
-            
-            for idx in overlapping_group:
-                det = self.detections[idx]
-                conf = det.confidence if det.confidence is not None else 0
-                if conf > best_confidence:
-                    best_confidence = conf
-                    keep_index = idx
-        
-        # Add the chosen detection and mark all others as processed
-        filtered_detections.add_detection(self.detections[keep_index].copy())
-        processed_indices.update(overlapping_group)
-        
+            keep_pos = max(
+                group_positions,
+                key=lambda p: (
+                    self.detections[valid_indices[p]].confidence
+                    if self.detections[valid_indices[p]].confidence is not None
+                    else 0.0
+                ),
+            )
+
+        filtered_detections.add_detection(self.detections[valid_indices[keep_pos]].copy(share_masks=True))
+        processed[group_positions] = True
+
     return filtered_detections
 
 
 def filter_overlapping(self, min_overlap: float = 0.5, target_class_ids: Optional[List[Union[int, str]]] = None) -> 'Detections':
-    """
-    Filter detections that significantly overlap with other detections.
-    
-    Useful for finding co-occurring objects, validating detection consistency,
-    or identifying regions with multiple overlapping predictions.
-    
-    Args:
-        min_overlap (float): Minimum IoU overlap required to consider detections
-                           as overlapping. Range: [0.0, 1.0]. Default is 0.5.
-        target_class_ids (Optional[List[Union[int, str]]]): Optional list of class IDs
-                                                           to check overlap against.
-                                                           If None, checks overlap
-                                                           with all other detections.
-        
-    Returns:
-        Detections: New Detections object containing only detections that overlap
-                   sufficiently with other detections.
-    
-    Example:
-        >>> # Find detections that overlap significantly with others
-        >>> overlapping = detections.filter_overlapping(min_overlap=0.3)
-        >>> 
-        >>> # Find objects that overlap with people (co-occurrence analysis)
-        >>> near_people = detections.filter_overlapping(
-        ...     min_overlap=0.2, target_class_ids=[0]  # person class
-        ... )
-        >>> 
-        >>> # Find detections overlapping with vehicles
-        >>> near_vehicles = detections.filter_overlapping(
-        ...     min_overlap=0.1, target_class_ids=["car", "truck", "bus"]
-        ... )
-    
-    Notes:
-        - Useful for spatial relationship analysis between objects
-        - Can help identify detection inconsistencies or multi-class objects
-        - Self-overlap is ignored (detection doesn't overlap with itself)
-        - Returns empty result if no detections meet overlap criteria
+    """Keep detections whose IoU with another detection is at least `min_overlap`.
+
+    When `target_class_ids` is set, only overlaps against detections with a
+    `class_id` in `target_class_ids` count.
     """
     filtered_detections = self.__class__()
-    
-    for i, detection_i in enumerate(self.detections):
-        if detection_i.bbox is None:
-            continue
-            
-        has_overlap = False
-        
-        for j, detection_j in enumerate(self.detections):
-            if i == j or detection_j.bbox is None:
-                continue
-                
-            # If target_class_ids specified, only check overlap with those classes
-            if target_class_ids is not None:
-                if detection_j.class_id not in target_class_ids:
-                    continue
-            
-            iou = _calculate_iou(detection_i.bbox, detection_j.bbox)
-            if iou >= min_overlap:
-                has_overlap = True
-                break
-        
-        if has_overlap:
-            filtered_detections.add_detection(detection_i.copy())
+    valid_indices = [i for i, d in enumerate(self.detections) if d.bbox is not None]
+    if len(valid_indices) < 2:
+        return filtered_detections
+
+    boxes = np.array([self.detections[i].bbox for i in valid_indices], dtype=np.float64)
+    iou_matrix = box_iou_batch(boxes, boxes)
+    np.fill_diagonal(iou_matrix, -1.0)
+
+    if target_class_ids is not None:
+        target_set = set(target_class_ids)
+        target_mask = np.array(
+            [self.detections[i].class_id in target_set for i in valid_indices],
+            dtype=bool,
+        )
+        if not target_mask.any():
+            return filtered_detections
+        has_overlap = (iou_matrix[:, target_mask] >= min_overlap).any(axis=1)
+    else:
+        has_overlap = (iou_matrix >= min_overlap).any(axis=1)
+
+    for pos, keep_flag in enumerate(has_overlap):
+        if keep_flag:
+            filtered_detections.add_detection(self.detections[valid_indices[pos]].copy(share_masks=True))
 
     return filtered_detections

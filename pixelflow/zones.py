@@ -7,6 +7,7 @@ trigger strategies and statistical tracking for computer vision applications.
 """
 
 from shapely.geometry import Polygon, Point, box
+from shapely.prepared import prep
 from typing import List, Optional, Tuple, Dict, Any, Literal, Union
 import numpy as np
 from .strategies import validate_strategy, check_detection_in_region
@@ -103,10 +104,11 @@ class Zone:
             - Zone tracks unique object IDs to prevent double-counting
             - Polygon is converted to Shapely Polygon for geometric operations
         """
-        # Convert polygon to Shapely Polygon
+        # Convert polygon to Shapely Polygon (prepared copy speeds up repeated queries)
         if isinstance(polygon, np.ndarray):
             polygon = polygon.tolist()
         self.polygon = Polygon(polygon)
+        self._prepared_polygon = prep(self.polygon)
         
         self.zone_id = zone_id
         self.name = name or f"Zone {zone_id}"
@@ -202,11 +204,12 @@ class Zone:
         """
         # Use centralized strategy logic
         in_zone = check_detection_in_region(
-            bbox, 
-            self.trigger_strategy, 
-            self.polygon, 
+            bbox,
+            self.trigger_strategy,
+            self.polygon,
             self.overlap_threshold,
-            self.mode
+            self.mode,
+            prepared_region=self._prepared_polygon,
         )
         
         # Update tracking if object is in zone
@@ -532,11 +535,12 @@ class Zones:
                 
                 # Check if detection is in zone using the strategy
                 in_zone = check_detection_in_region(
-                    detection.bbox, 
-                    detection_strategy, 
-                    zone.polygon, 
+                    detection.bbox,
+                    detection_strategy,
+                    zone.polygon,
                     zone.overlap_threshold,
-                    zone.mode
+                    zone.mode,
+                    prepared_region=zone._prepared_polygon,
                 )
                 
                 if in_zone:

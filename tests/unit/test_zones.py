@@ -270,6 +270,28 @@ class TestTriggerStrategies:
         updated = zones.update(detections)
         assert len(updated) > 0
 
+    def test_prepared_polygon_matches_every_strategy(self):
+        """Prepared zone geometry matches inside/outside decisions across point and area strategies."""
+        poly = [(100, 100), (200, 100), (200, 200), (100, 200)]
+        inside = pf.Detection(bbox=[120, 120, 180, 180])
+        partial = pf.Detection(bbox=[160, 120, 240, 180])  # 50% inside, center at x=200 (edge)
+        outside = pf.Detection(bbox=[300, 300, 350, 350])
+
+        for strategy, expected in [
+            ("center", [True, False, False]),
+            ("bottom_center", [True, False, False]),
+            ("overlap", [True, True, False]),
+            ("contains", [True, False, False]),
+            ("percentage", [True, True, False]),
+        ]:
+            zones = pf.Zones()
+            zones.add_zone(polygon=poly, zone_id="z", trigger_strategy=strategy, overlap_threshold=0.4)
+            dets = pf.Detections()
+            for d in (inside.copy(), partial.copy(), outside.copy()):
+                dets.add_detection(d)
+            zones.update(dets)
+            assert [("z" in d.zones) for d in dets] == expected, strategy
+
 
 # ============================================================================
 # Zone Statistics Tests

@@ -363,6 +363,33 @@ class TestSlicedInference:
         merged.metadata["tags"].append("b")
         assert p1.metadata["tags"] == ["a"]
 
+    def test_slicer_preserves_distinct_unnamed_ocr_texts_and_merges_sam_masks(self):
+        """Overlapping class_id=None detections with different text stay distinct; same/None text still merges."""
+        slicer = pf.SlicedInference(iou_threshold=0.5)
+        slices = [(0, 0, 200, 200, 0), (50, 0, 250, 200, 1)]
+
+        # Distinct OCR strings overlapping slightly with class_id=None
+        ocr_preds = [
+            pf.Detection(bbox=[0, 0, 100, 40], confidence=0.9, text="HELLO", metadata={"slice_id": 0}),
+            pf.Detection(bbox=[5, 0, 105, 40], confidence=0.85, text="WORLD", metadata={"slice_id": 1}),
+        ]
+        merged_ocr = slicer.merge_predictions(ocr_preds, slices)
+        assert {d.text for d in merged_ocr} == {"HELLO", "WORLD"}
+
+        # Duplicate OCR string across slices IS suppressed
+        dup_ocr = [
+            pf.Detection(bbox=[0, 0, 100, 40], confidence=0.9, text="HELLO", metadata={"slice_id": 0}),
+            pf.Detection(bbox=[5, 0, 105, 40], confidence=0.85, text="HELLO", metadata={"slice_id": 1}),
+        ]
+        assert len(slicer.merge_predictions(dup_ocr, slices)) == 1
+
+        # SAM-style class_id=None, text=None overlapping boxes ARE merged
+        sam_preds = [
+            pf.Detection(bbox=[0, 0, 100, 100], confidence=0.9, metadata={"slice_id": 0}),
+            pf.Detection(bbox=[5, 5, 105, 105], confidence=0.85, metadata={"slice_id": 1}),
+        ]
+        assert len(slicer.merge_predictions(sam_preds, slices)) == 1
+
 
 # ---------------------------------------------------------------------------
 # from_pil

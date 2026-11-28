@@ -235,11 +235,12 @@ def get_anchor_position(bbox: List[float], strategy: str) -> Tuple[float, float]
 
 
 def check_detection_in_region(
-    bbox: List[float], 
-    strategy: Union[str, List[str]], 
-    region: Polygon, 
+    bbox: List[float],
+    strategy: Union[str, List[str]],
+    region: Polygon,
     overlap_threshold: float = 0.5,
-    mode: Literal["any", "all"] = "all"
+    mode: Literal["any", "all"] = "all",
+    prepared_region=None,
 ) -> bool:
     """
     Determine if a detection satisfies spatial relationship criteria with a region.
@@ -347,7 +348,9 @@ def check_detection_in_region(
     # Check each strategy
     results = []
     for single_strategy in strategies_to_check:
-        result = _check_single_strategy(bbox, single_strategy, region, overlap_threshold)
+        result = _check_single_strategy(
+            bbox, single_strategy, region, overlap_threshold, prepared_region=prepared_region
+        )
         results.append(result)
     
     # Apply AND/OR logic
@@ -361,132 +364,62 @@ def _check_single_strategy(
     bbox: List[float],
     strategy: str,
     region: Polygon,
-    overlap_threshold: float = 0.5
+    overlap_threshold: float = 0.5,
+    prepared_region=None,
 ) -> bool:
-    """
-    Execute spatial analysis for a single detection strategy against a region.
-    
-    Internal helper function that implements the core spatial analysis logic for
-    individual strategies. Handles anchor point containment, geometric relationships,
-    and area-based calculations with optimized implementations for each strategy type.
-    
-    Args:
-        bbox (List[float]): Detection bounding box coordinates in [x1, y1, x2, y2] format.
-                           Coordinates should be in pixel units with x1 < x2 and y1 < y2.
-        strategy (str): Single validated strategy string to evaluate. Should be pre-validated
-                       using validate_strategy() to ensure it's a supported option.
-        region (Polygon): Shapely Polygon object representing the spatial region for analysis.
-                         Must be a valid, non-self-intersecting polygon.
-        overlap_threshold (float): Minimum overlap ratio required for "percentage" strategy.
-                                  Range: [0.0, 1.0]. Only used when strategy is "percentage".
-        
-    Returns:
-        bool: True if the detection bounding box satisfies the spatial criteria defined
-             by the strategy, False otherwise. Returns False for unrecognized strategies.
-        
-    Raises:
-        IndexError: If bbox does not contain exactly 4 coordinate values.
-        AttributeError: If region lacks required Shapely Polygon methods.
-        
-    Example:
-        >>> from shapely.geometry import box, Polygon
-        >>> import pixelflow.strategies as strategies
-        >>> 
-        >>> # Setup test data
-        >>> bbox = [10, 20, 50, 60]  # Detection box
-        >>> region = box(0, 0, 100, 100)  # Large region
-        >>> small_region = box(25, 35, 35, 45)  # Small region at center
-        >>> 
-        >>> # Test center point containment
-        >>> center_in_large = strategies._check_single_strategy(bbox, "center", region)
-        >>> print(f"Center in large region: {center_in_large}")  # True
-        >>> 
-        >>> # Test geometric overlap
-        >>> has_overlap = strategies._check_single_strategy(bbox, "overlap", small_region) 
-        >>> print(f"Has overlap: {has_overlap}")  # True
-        >>> 
-        >>> # Test percentage overlap with threshold
-        >>> substantial_overlap = strategies._check_single_strategy(
-        ...     bbox, "percentage", small_region, overlap_threshold=0.1
-        ... )
-        >>> print(f"Meets 10% threshold: {substantial_overlap}")  # True or False depending on actual overlap
-    
-    Notes:
-        - This is an internal helper function not intended for direct public use
-        - No input validation is performed - caller must ensure valid inputs
-        - Strategy matching uses exact string comparison for performance
-        - Geometric operations leverage Shapely's optimized spatial algorithms
-        - Point containment tests use Shapely's robust point-in-polygon algorithm
-        - Area calculations handle edge cases like zero-area intersections
-        - Returns False for unrecognized strategies as safe fallback behavior
-        
-    Performance Notes:
-        - Point containment operations are O(log n) where n is polygon vertices
-        - Area calculations require polygon intersection computation
-        - Corner strategies create temporary Point objects but minimal overhead
-        - Geometric strategies (overlap, contains) are most computationally intensive
-        
-    See Also:
-        check_detection_in_region : Public interface that calls this function
-        get_anchor_position : Provides anchor coordinates used by point strategies
-    """
+    """Evaluate a single spatial strategy against `region` (using `prepared_region` when given)."""
     x1, y1, x2, y2 = bbox
+    tester = prepared_region if prepared_region is not None else region
 
     # Check based on strategy (only allocate Shapely box for region strategies)
     if strategy == STRATEGY_CENTER:
-        center = Point((x1 + x2) / 2, (y1 + y2) / 2)
-        return region.contains(center)
-        
+        return tester.contains(Point((x1 + x2) / 2, (y1 + y2) / 2))
+
     elif strategy == STRATEGY_BOTTOM_CENTER:
-        bottom_center = Point((x1 + x2) / 2, y2)
-        return region.contains(bottom_center)
-        
+        return tester.contains(Point((x1 + x2) / 2, y2))
+
     elif strategy == STRATEGY_TOP_LEFT:
-        return region.contains(Point(x1, y1))
-        
+        return tester.contains(Point(x1, y1))
+
     elif strategy == STRATEGY_TOP_RIGHT:
-        return region.contains(Point(x2, y1))
-        
+        return tester.contains(Point(x2, y1))
+
     elif strategy == STRATEGY_BOTTOM_LEFT:
-        return region.contains(Point(x1, y2))
-        
+        return tester.contains(Point(x1, y2))
+
     elif strategy == STRATEGY_BOTTOM_RIGHT:
-        return region.contains(Point(x2, y2))
-        
+        return tester.contains(Point(x2, y2))
+
     elif strategy == STRATEGY_TOP_CENTER:
-        top_center = Point((x1 + x2) / 2, y1)
-        return region.contains(top_center)
-        
+        return tester.contains(Point((x1 + x2) / 2, y1))
+
     elif strategy == STRATEGY_LEFT_CENTER:
-        left_center = Point(x1, (y1 + y2) / 2)
-        return region.contains(left_center)
-        
+        return tester.contains(Point(x1, (y1 + y2) / 2))
+
     elif strategy == STRATEGY_RIGHT_CENTER:
-        right_center = Point(x2, (y1 + y2) / 2)
-        return region.contains(right_center)
-        
+        return tester.contains(Point(x2, (y1 + y2) / 2))
+
     elif strategy == STRATEGY_ANY_CORNER:
-        corners = [Point(x1, y1), Point(x2, y1), Point(x1, y2), Point(x2, y2)]
-        return any(region.contains(corner) for corner in corners)
-        
+        corners = (Point(x1, y1), Point(x2, y1), Point(x1, y2), Point(x2, y2))
+        return any(tester.contains(corner) for corner in corners)
+
     elif strategy == STRATEGY_ALL_CORNERS:
-        corners = [Point(x1, y1), Point(x2, y1), Point(x1, y2), Point(x2, y2)]
-        return all(region.contains(corner) for corner in corners)
-        
+        corners = (Point(x1, y1), Point(x2, y1), Point(x1, y2), Point(x2, y2))
+        return all(tester.contains(corner) for corner in corners)
+
     elif strategy == STRATEGY_OVERLAP:
-        return region.intersects(box(x1, y1, x2, y2))
-        
+        return tester.intersects(box(x1, y1, x2, y2))
+
     elif strategy == STRATEGY_CONTAINS:
-        return region.contains(box(x1, y1, x2, y2))
-        
+        return tester.contains(box(x1, y1, x2, y2))
+
     elif strategy == STRATEGY_PERCENTAGE:
         bbox_poly = box(x1, y1, x2, y2)
-        if region.intersects(bbox_poly):
+        if tester.intersects(bbox_poly):
             intersection = region.intersection(bbox_poly)
             overlap_ratio = intersection.area / bbox_poly.area
             return overlap_ratio >= overlap_threshold
-        else:
-            return False
+        return False
     else:
         return False
     

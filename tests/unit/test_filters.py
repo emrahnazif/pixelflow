@@ -368,6 +368,54 @@ class TestDuplicateFilters:
         # Should remove overlapping detections
         assert len(filtered) <= 2
 
+    def test_remove_duplicates_strategies_and_edge_cases(self):
+        """Vectorized remove_duplicates supports first, last, highest_confidence, empty, and single."""
+        assert len(pf.Detections().remove_duplicates()) == 0
+
+        dets = pf.Detections()
+        dets.add_detection(pf.Detection(bbox=[0, 0, 100, 100], confidence=0.6, class_id=0))
+        dets.add_detection(pf.Detection(bbox=[5, 5, 105, 105], confidence=0.95, class_id=0))
+        dets.add_detection(pf.Detection(bbox=[10, 10, 110, 110], confidence=0.7, class_id=0))
+        dets.add_detection(pf.Detection(bbox=[300, 300, 400, 400], confidence=0.8, class_id=1))
+
+        first = dets.remove_duplicates(iou_threshold=0.5, keep='first')
+        assert [d.confidence for d in first] == [0.6, 0.8]
+
+        last = dets.remove_duplicates(iou_threshold=0.5, keep='last')
+        assert [d.confidence for d in last] == [0.7, 0.8]
+
+        best = dets.remove_duplicates(iou_threshold=0.5, keep='highest_confidence')
+        assert [d.confidence for d in best] == [0.95, 0.8]
+
+    def test_filter_overlapping_with_target_class_ids(self):
+        """filter_overlapping keeps detections overlapping target_class_ids above min_overlap."""
+        dets = pf.Detections()
+        dets.add_detection(pf.Detection(bbox=[0, 0, 100, 100], class_id=0))
+        dets.add_detection(pf.Detection(bbox=[10, 10, 110, 110], class_id=1))
+        dets.add_detection(pf.Detection(bbox=[300, 300, 400, 400], class_id=0))
+
+        over_all = dets.filter_overlapping(min_overlap=0.5)
+        assert len(over_all) == 2
+
+        over_class_1 = dets.filter_overlapping(min_overlap=0.5, target_class_ids=[1])
+        assert len(over_class_1) == 1
+        assert over_class_1[0].class_id == 0
+
+        assert len(dets.filter_overlapping(min_overlap=0.5, target_class_ids=[99])) == 0
+
+    def test_filters_share_raster_masks(self):
+        """Filters do not deep-copy raster mask arrays since they do not mutate pixels."""
+        mask = np.zeros((32, 32), dtype=bool)
+        mask[4:12, 4:12] = True
+        dets = pf.Detections()
+        dets.add_detection(pf.Detection(bbox=[4, 4, 12, 12], confidence=0.9, class_id=0, masks=[mask]))
+
+        filtered = dets.filter_by_confidence(0.5)
+        assert filtered[0].masks[0] is dets[0].masks[0]
+        # Other mutable fields remain independent
+        filtered[0].bbox[0] = 0.0
+        assert dets[0].bbox[0] == 4.0
+
 
 # ============================================================================
 # Method Chaining Tests

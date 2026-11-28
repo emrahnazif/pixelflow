@@ -11,6 +11,7 @@ import warnings
 
 import numpy as np
 from typing import List, Tuple, Callable, Optional, Union
+from .arrays import box_iou_batch, box_ios_batch
 from .detections import Detections, Detection
 from .masks import shift_masks
 from .transforms.detections import _translate_detection
@@ -548,66 +549,72 @@ class SlicedInference:
         """
         if not all_predictions:
             return Detections()
-        
+
         # Sort predictions by confidence (descending)
         sorted_preds = sorted(all_predictions, key=lambda x: x.confidence or 0, reverse=True)
-        
+        boxes = np.array([p.bbox for p in sorted_preds], dtype=np.float64)
+        iou_matrix = box_iou_batch(boxes, boxes)
+        ios_matrix = box_ios_batch(boxes, boxes)
+        slice_ids = [
+            p.metadata.get('slice_id', -1) if p.metadata else -1
+            for p in sorted_preds
+        ]
+
         merged_results = Detections()
         suppressed = set()
-        
+
         for i, pred_i in enumerate(sorted_preds):
             if i in suppressed:
                 continue
-            
-            # Track predictions to potentially merge
+
             merge_candidates = [pred_i]
-            
-            for j, pred_j in enumerate(sorted_preds[i+1:], start=i+1):
+            slice_i = slice_ids[i]
+
+            for j in range(i + 1, len(sorted_preds)):
                 if j in suppressed:
                     continue
-                
-                # Skip if different classes
+
+                pred_j = sorted_preds[j]
+
+                # Never merge different classes; for unnamed detections (e.g. OCR),
+                # never merge distinct text strings.
                 if pred_i.class_id != pred_j.class_id:
                     continue
-                
-                # Calculate IOU and IOS
-                iou = self.calculate_iou(pred_i.bbox, pred_j.bbox)
-                ios = self.calculate_ios(pred_i.bbox, pred_j.bbox)
-                
-                # Get slice IDs
-                slice_i = pred_i.metadata.get('slice_id', -1) if pred_i.metadata else -1
-                slice_j = pred_j.metadata.get('slice_id', -1) if pred_j.metadata else -1
-                adjacent = self.are_adjacent_slices(slice_i, slice_j, slices) if slice_i >= 0 and slice_j >= 0 else False
-                
-                # Decision logic for merging/suppression
+                if (
+                    pred_i.class_id is None
+                    and pred_i.text is not None
+                    and pred_j.text is not None
+                    and pred_i.text != pred_j.text
+                ):
+                    continue
+
+                iou = float(iou_matrix[i, j])
+                ios = float(ios_matrix[i, j])
+                slice_j = slice_ids[j]
+                adjacent = (
+                    self.are_adjacent_slices(slice_i, slice_j, slices)
+                    if slice_i >= 0 and slice_j >= 0
+                    else False
+                )
+
                 should_suppress = False
-                
-                # Case 1: High IOU from adjacent slices -> same object split across boundary
-                if adjacent and iou > self.iou_threshold * 0.7:  # Lower threshold for adjacent slices
+                if adjacent and iou > self.iou_threshold * 0.7:
                     should_suppress = True
-                
-                # Case 2: High IOU from same slice -> different objects or duplicate
                 elif not adjacent and iou > self.iou_threshold:
                     should_suppress = True
-                
-                # Case 3: one box (almost) inside the other -> the smaller is a duplicate
                 elif ios > self.ios_threshold:
                     should_suppress = True
-                
+
                 if should_suppress:
                     suppressed.add(j)
                     if self.merge_mode == 'nmm' and adjacent:
                         merge_candidates.append(pred_j)
-            
-            # Handle merging based on mode
+
             if self.merge_mode == 'nmm' and len(merge_candidates) > 1:
-                # Merge boxes by weighted average based on confidence
-                merged_pred = self._merge_boxes(merge_candidates)
-                merged_results.add_detection(merged_pred)
+                merged_results.add_detection(self._merge_boxes(merge_candidates))
             else:
-                # Standard NMS - keep highest confidence
                 merged_results.add_detection(pred_i)
-        
+
         return merged_results
     
     def _merge_boxes(self, predictions: List[Detection]) -> Detection:
