@@ -36,12 +36,20 @@ The model returned 279 detections; 8 are people with a confidence of 0.5 or more
 | Filter | Keeps |
 |--------|-------|
 | `filter_by_confidence(threshold)` | detections with a confidence of `threshold` or more |
-| `filter_by_class_id(class_ids)` | detections whose `class_id` is in `class_ids`: one id or a list |
-| `remap_class_ids(from_ids, to_id)` | every detection, with the ids in `from_ids` changed to `to_id` |
+| `filter_by_class_id(class_ids, exclude=False)` | detections whose `class_id` is in `class_ids` (or outside it with `exclude=True`) |
+| `filter_by_class_name(class_names, case_sensitive=False, exclude=False)` | detections whose `class_name` is in `class_names`, case-insensitive by default |
+| `remap_class_ids(from_ids, to_id, to_name=None)` | every detection, with the ids in `from_ids` changed to `to_id` |
 
-`filter_by_class_id` compares class numbers, not names. Get the numbers from the model's class
-names, as above, rather than writing them by hand: the same number means different classes in
-different models.
+Use `filter_by_class_name` when your detections carry names (including open-vocabulary models
+whose `class_id` numbers are assigned per frame), and `filter_by_class_id` when working from
+numeric IDs directly. Both accept a single value or a list, and `exclude=True` drops matching
+classes instead of keeping them:
+
+```python
+people = detections.filter_by_confidence(0.5).filter_by_class_name("person")
+vehicles = detections.filter_by_class_name(["car", "truck", "bus"])
+no_people = detections.filter_by_class_name("person", exclude=True)
+```
 
 `remap_class_ids` merges several classes into one, for example to count every two-wheeler
 together:
@@ -49,11 +57,11 @@ together:
 ```python
 two_wheelers = [predictor.class_names.index(name) for name in ("Motorcycle", "Scooter", "Bicycle")]
 vehicles = detections.filter_by_confidence(0.3).filter_by_class_id(two_wheelers)
-vehicles = vehicles.remap_class_ids(two_wheelers, two_wheelers[0])
+vehicles = vehicles.remap_class_ids(two_wheelers, two_wheelers[0], to_name="two_wheeler")
 ```
 
-The remapped detections have `class_name` set to `None`, because the old name no longer
-matches the new number.
+When `to_name` is omitted, `class_name` is cleared to `None` so the old name does not stay
+attached to the new id.
 
 ## Size and shape
 

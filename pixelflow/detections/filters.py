@@ -10,7 +10,7 @@ injection into Detections class for seamless chaining operations.
 from typing import List, Union, Optional, Any
 
 __all__ = [
-    "filter_by_confidence", "filter_by_class_id", "remap_class_ids",
+    "filter_by_confidence", "filter_by_class_id", "filter_by_class_name", "remap_class_ids",
     "filter_by_size", "filter_by_dimensions", "filter_by_aspect_ratio",
     "filter_by_zones", "filter_by_position", "filter_by_relative_size",
     "filter_by_tracking_duration", "filter_by_first_seen_time", "filter_tracked_objects",
@@ -86,127 +86,83 @@ def filter_by_confidence(self, threshold: float) -> 'Detections':
     return filtered_detections
 
 
-def filter_by_class_id(self, class_ids: Union[int, str, List[Union[int, str]]]) -> 'Detections':
+def filter_by_class_id(
+    self,
+    class_ids: Union[int, str, List[Union[int, str]]],
+    exclude: bool = False,
+) -> 'Detections':
+    """Keep (or exclude) detections whose `class_id` is in `class_ids`.
+
+    Matches `detection.class_id` only; use `filter_by_class_name` to match `class_name`.
+    Detections with `class_id is None` are dropped unless `exclude=True`.
     """
-    Filter detections by class identifier(s).
-    
-    Enables class-specific filtering to focus analysis on particular object types.
-    Supports both single class selection and multi-class filtering with flexible
-    ID format handling for different model outputs and naming conventions.
-    
-    Args:
-        class_ids (Union[int, str, List[Union[int, str]]]): Single class ID or list of class IDs
-                                                           to include. Accepts both numeric IDs
-                                                           (e.g., COCO indices) and string class names.
-                                                           Mixed types are supported in lists.
-        
-    Returns:
-        Detections: New Detections object containing only detections with matching class IDs.
-                   Preserves all detection attributes and metadata.
-    
-    Raises:
-        TypeError: If class_ids contains unsupported types (not int, str, or list thereof).
-        
-    Example:
-        >>> import cv2
-        >>> import pixelflow as pf
-        >>> from ultralytics import YOLO
-        >>> 
-        >>> # Load model and run inference
-        >>> model = YOLO("yolov8n.pt")
-        >>> image = cv2.imread("street_scene.jpg")
-        >>> outputs = model.predict(image)
-        >>> detections = pf.from_ultralytics(outputs)
-        >>> 
-        >>> # Filter for specific class by numeric ID (COCO format)
-        >>> people = detections.filter_by_class_id(0)  # person class
-        >>> print(f"Found {len(people)} people")
-        >>> 
-        >>> # Filter for multiple vehicle classes
-        >>> vehicles = detections.filter_by_class_id([2, 3, 5, 7])  # car, motorcycle, bus, truck
-        >>> print(f"Found {len(vehicles)} vehicles")
-        >>> 
-        >>> # Filter by class name string
-        >>> dogs = detections.filter_by_class_id("dog")
-        >>> print(f"Found {len(dogs)} dogs")
-        >>> 
-        >>> # Mixed ID types for flexible filtering
-        >>> targets = detections.filter_by_class_id(["person", 2, "bicycle"])
-        >>> print(f"Found {len(targets)} people, cars, or bicycles")
-    
-    Notes:
-        - Detections with None class_id values are automatically excluded
-        - Accepts single values or lists for flexible usage patterns
-        - Supports both numeric IDs and string class names in same operation
-        - Class ID matching uses exact equality (no fuzzy matching)
-        - Empty list input returns empty Detections object
-        - Preserves all detection attributes including confidence and tracking data
-        
-    Performance Notes:
-        - O(n×m) time complexity where n is detections and m is class_ids length
-        - Efficient membership testing with set conversion for large class_id lists
-        - Memory efficient with minimal object copying
-    """
-    # Handle single class_id or list of class_ids
-    if not isinstance(class_ids, (list, tuple)):
+    if not isinstance(class_ids, (list, tuple, set)):
         class_ids = [class_ids]
-        
+    target_ids = set(class_ids)
+
     filtered_detections = self.__class__()
     for detection in self.detections:
-        if detection.class_id is not None and detection.class_id in class_ids:
+        matched = detection.class_id is not None and detection.class_id in target_ids
+        if (matched and not exclude) or (not matched and exclude):
             filtered_detections.add_detection(detection.copy())
     return filtered_detections
 
 
-def remap_class_ids(self, from_ids: Union[int, str, List[Union[int, str]]], to_id: Union[int, str]) -> 'Detections':
+def filter_by_class_name(
+    self,
+    class_names: Union[str, List[str]],
+    case_sensitive: bool = False,
+    exclude: bool = False,
+) -> 'Detections':
+    """Keep (or exclude) detections whose `class_name` is in `class_names`.
+
+    Case-insensitive by default (`case_sensitive=False`). Detections with
+    `class_name is None` are dropped unless `exclude=True`.
     """
-    Remap class IDs to consolidate or standardize classification labels.
-    
-    Creates new Detection objects with modified class IDs while preserving all other
-    detection attributes. Useful for consolidating similar classes or standardizing
-    class schemas across different models.
-    
-    Args:
-        from_ids (Union[int, str, List[Union[int, str]]]): Source class ID(s) to remap.
-                                                          Single ID or list of IDs.
-        to_id (Union[int, str]): Target class ID to map to.
-        
-    Returns:
-        Detections: New Detections object with remapped class IDs and cleared class names.
-    
-    Example:
-        >>> # Consolidate vehicle classes to generic "vehicle"
-        >>> vehicles = detections.remap_class_ids([2, 3, 5, 7], "vehicle")
-        >>> 
-        >>> # Remap multiple animal classes to "animal"
-        >>> animals = detections.remap_class_ids(["dog", "cat", "bird"], 1)
-        >>> 
-        >>> # Single class remapping
-        >>> motorcycles_as_bikes = detections.remap_class_ids(3, "bike")
-    
-    Notes:
-        - Creates deep copies of Detection objects for safe modification
-        - Clears class_name field when remapping to avoid inconsistency
-        - Preserves all other detection attributes including tracking data
-        - Non-matching detections are included unchanged
+    if isinstance(class_names, str):
+        names = [class_names]
+    else:
+        names = list(class_names)
+
+    if case_sensitive:
+        target_names = set(names)
+    else:
+        target_names = {n.casefold() for n in names}
+
+    filtered_detections = self.__class__()
+    for detection in self.detections:
+        if detection.class_name is None:
+            matched = False
+        elif case_sensitive:
+            matched = detection.class_name in target_names
+        else:
+            matched = detection.class_name.casefold() in target_names
+
+        if (matched and not exclude) or (not matched and exclude):
+            filtered_detections.add_detection(detection.copy())
+    return filtered_detections
+
+
+def remap_class_ids(
+    self,
+    from_ids: Union[int, str, List[Union[int, str]]],
+    to_id: Union[int, str],
+    to_name: Optional[str] = None,
+) -> 'Detections':
+    """Replace `class_id` for detections matching `from_ids` with `to_id`.
+
+    Sets `class_name` to `to_name` (None by default, clearing the stale old name).
     """
-    from .detections import Detection
-    
-    # Handle single from_id or list of from_ids
-    if not isinstance(from_ids, (list, tuple)):
+    if not isinstance(from_ids, (list, tuple, set)):
         from_ids = [from_ids]
-        
+    source_ids = set(from_ids)
+
     remapped_detections = self.__class__()
     for detection in self.detections:
-        # Create a copy of the detection using fixed copy method
         new_detection = detection.copy()
-
-        # Remap class_id if it matches
-        if new_detection.class_id is not None and new_detection.class_id in from_ids:
+        if new_detection.class_id is not None and new_detection.class_id in source_ids:
             new_detection.class_id = to_id
-            # Clear class_name since it may no longer be accurate
-            new_detection.class_name = None
-
+            new_detection.class_name = to_name
         remapped_detections.add_detection(new_detection)
 
     return remapped_detections

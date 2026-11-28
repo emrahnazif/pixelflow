@@ -151,7 +151,7 @@ Chain filters for complex queries with zero overhead:
 # Get high-confidence people in the parking zone, tracked for 5+ seconds
 results = (detections
     .filter_by_confidence(min_confidence=0.7)
-    .filter_by_class_id("person")
+    .filter_by_class_name("person")
     .filter_by_zones(["parking_lot"])
     .filter_by_tracking_duration(min_seconds=5.0))
 

@@ -71,6 +71,49 @@ class TestClassFilter:
         filtered = sample_detections.filter_by_class_id(999)
         assert len(filtered) == 0
 
+    def test_filter_by_class_id_exclude(self, sample_detections):
+        """exclude=True drops matching IDs and keeps everything else."""
+        filtered = sample_detections.filter_by_class_id(0, exclude=True)
+        assert len(filtered) == 2
+        assert all(d.class_id != 0 for d in filtered)
+
+    def test_filter_by_class_id_does_not_match_class_name(self, sample_detections):
+        """filter_by_class_id compares class_id strictly, never class_name."""
+        assert len(sample_detections.filter_by_class_id("person")) == 0
+
+
+class TestClassNameFilter:
+    """Tests for filter_by_class_name method."""
+
+    def test_single_name_case_insensitive_by_default(self, sample_detections):
+        filtered = sample_detections.filter_by_class_name("PERSON")
+        assert len(filtered) == 2
+        assert all(d.class_name == "person" for d in filtered)
+
+    def test_multiple_names(self, sample_detections):
+        filtered = sample_detections.filter_by_class_name(["Person", "Car"])
+        assert len(filtered) == 3
+        assert {d.class_name for d in filtered} == {"person", "car"}
+
+    def test_case_sensitive(self, sample_detections):
+        assert len(sample_detections.filter_by_class_name("Person", case_sensitive=True)) == 0
+        assert len(sample_detections.filter_by_class_name("person", case_sensitive=True)) == 2
+
+    def test_exclude_drops_matching_names_and_keeps_unnamed(self):
+        dets = pf.Detections()
+        dets.add_detection(pf.Detection(bbox=[0, 0, 10, 10], class_id=0, class_name="person"))
+        dets.add_detection(pf.Detection(bbox=[10, 10, 20, 20], class_id=2, class_name="car"))
+        dets.add_detection(pf.Detection(bbox=[20, 20, 30, 30]))  # class_name=None
+
+        kept = dets.filter_by_class_name("person")
+        assert [d.class_name for d in kept] == ["person"]
+
+        excluded = dets.filter_by_class_name("person", exclude=True)
+        assert [d.class_name for d in excluded] == ["car", None]
+
+    def test_nonexistent_name(self, sample_detections):
+        assert len(sample_detections.filter_by_class_name("elephant")) == 0
+
 
 class TestRemapClassIds:
     """Tests for remap_class_ids method."""
@@ -80,6 +123,16 @@ class TestRemapClassIds:
         remapped = sample_detections.remap_class_ids([0, 1, 2], 99)
 
         assert all(det.class_id == 99 for det in remapped)
+        assert all(det.class_name is None for det in remapped)
+
+    def test_remap_class_ids_with_to_name(self, sample_detections):
+        """to_name sets the new class_name on remapped detections without touching others."""
+        remapped = sample_detections.remap_class_ids([1, 2], 10, to_name="vehicle")
+        vehicles = remapped.filter_by_class_name("vehicle")
+        assert len(vehicles) == 2
+        assert all(d.class_id == 10 for d in vehicles)
+        people = remapped.filter_by_class_name("person")
+        assert len(people) == 2
 
     def test_remap_class_ids_partial_mapping(self, sample_detections):
         """IDs outside from_ids are left untouched."""

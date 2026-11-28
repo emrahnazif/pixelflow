@@ -1276,6 +1276,7 @@ class Detections:
 from .filters import (
     filter_by_confidence,
     filter_by_class_id,
+    filter_by_class_name,
     remap_class_ids,
     filter_by_size,
     filter_by_dimensions,
@@ -1294,6 +1295,7 @@ from .filters import (
 # Attach filter methods directly to Detections class - zero overhead method injection
 Detections.filter_by_confidence = filter_by_confidence
 Detections.filter_by_class_id = filter_by_class_id
+Detections.filter_by_class_name = filter_by_class_name
 Detections.remap_class_ids = remap_class_ids
 Detections.filter_by_size = filter_by_size
 Detections.filter_by_dimensions = filter_by_dimensions
