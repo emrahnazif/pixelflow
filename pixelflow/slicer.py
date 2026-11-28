@@ -670,20 +670,11 @@ class SlicedInference:
         
         merged_bbox = merged_bbox.tolist()
         
-        # Use highest confidence
+        # Use highest confidence detection as base, preserving all fields
         max_conf_pred = max(predictions, key=lambda x: x.confidence or 0)
-        
-        return Detection(
-            bbox=merged_bbox,
-            class_id=max_conf_pred.class_id,
-            class_name=max_conf_pred.class_name,
-            text=max_conf_pred.text,
-            confidence=max_conf_pred.confidence,
-            masks=max_conf_pred.masks,
-            segments=max_conf_pred.segments,
-            keypoints=max_conf_pred.keypoints,
-            metadata=max_conf_pred.metadata,
-        )
+        merged = max_conf_pred.copy(share_masks=True)
+        merged.bbox = merged_bbox
+        return merged
     
     def predict(
         self,

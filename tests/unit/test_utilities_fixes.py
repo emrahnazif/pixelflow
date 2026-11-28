@@ -341,6 +341,28 @@ class TestSlicedInference:
         assert slicer.step_width >= 1 and slicer.step_height >= 1
         assert len(slicer.generate_slices(200, 200)) > 0
 
+    def test_nmm_merge_preserves_all_fields_and_copies_containers(self):
+        """NMM merge keeps inference_id/tracker_id/labels/zones and does not share metadata."""
+        slicer = pf.SlicedInference(merge_mode="nmm")
+        p1 = pf.Detection(
+            bbox=[100, 100, 200, 200], confidence=0.9, class_id=0, class_name="car",
+            inference_id="inf-1", tracker_id=7, labels=["sedan"], zones=["lane1"],
+            zone_names=["Lane 1"], first_seen_time=1.0, total_time=2.5,
+            metadata={"slice_id": 0, "tags": ["a"]},
+        )
+        p2 = pf.Detection(
+            bbox=[104, 102, 204, 202], confidence=0.7, class_id=0, class_name="car",
+            metadata={"slice_id": 1},
+        )
+        merged = slicer._merge_boxes([p1, p2])
+        assert merged.inference_id == "inf-1"
+        assert merged.tracker_id == 7
+        assert merged.labels == ["sedan"]
+        assert merged.zones == ["lane1"]
+        assert merged.total_time == 2.5
+        merged.metadata["tags"].append("b")
+        assert p1.metadata["tags"] == ["a"]
+
 
 # ---------------------------------------------------------------------------
 # from_pil
