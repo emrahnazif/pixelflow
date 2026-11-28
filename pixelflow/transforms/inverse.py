@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from ..detections.detections import Detections
-from .detections import _translate_detection, _warp_detection
+from .detections import _warp_detection
 from .image import _rotation_matrix
 
 __all__ = ['inverse_transforms']
@@ -159,7 +159,7 @@ def _inverse_flip_vertical(detection, metadata):
 
 def _inverse_crop(detection, metadata):
     x1, y1 = metadata['bbox'][0], metadata['bbox'][1]
-    _translate_detection(detection, x1, y1, canvas_shape=metadata.get('original_size'))
+    detection.translate(x1, y1, canvas_shape=metadata.get('original_size'))
 
 
 def _inverse_add_padding(detection, metadata):

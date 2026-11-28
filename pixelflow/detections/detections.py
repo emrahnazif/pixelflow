@@ -9,10 +9,10 @@ from pixelflow.validators import (validate_bbox,
                                   validate_segments,
                                   round_coord,
                                   round_to_decimal)
-from pixelflow.masks import mask_to_polygon, simplify_polygon
+from pixelflow.masks import mask_to_polygon, shift_masks, simplify_polygon
 from pixelflow.serialization import constructor_fields, own
 from typing import (Callable, Iterable, List,
-                    Iterator, Optional, Union, Any, Dict)
+                    Iterator, Optional, Tuple, Union, Any, Dict)
 
 __all__ = ["KeyPoint", "Detection", "Detections"]
 
@@ -278,6 +278,21 @@ class Detection:
             self.masks = [m for m in self.masks if id(m) not in converted] or None
         return True
 
+    def translate(self, dx: float, dy: float, canvas_shape: Optional[Tuple[int, int]] = None) -> "Detection":
+        """Shift `bbox`, `keypoints`, `segments`, and `masks` in-place by `(dx, dy)` and return `self`.
+
+        When `canvas_shape=(H, W)` is given, raster masks are placed on that canvas size.
+        """
+        if self.bbox is not None:
+            x1, y1, x2, y2 = self.bbox
+            self.bbox = [x1 + dx, y1 + dy, x2 + dx, y2 + dy]
+        if self.keypoints:
+            self.keypoints = [kp.with_xy(kp.x + dx, kp.y + dy) for kp in self.keypoints]
+        if self.segments:
+            self.segments = [[x + dx, y + dy] for x, y in self.segments]
+        self.masks = shift_masks(self.masks, dx, dy, canvas_shape)
+        return self
+
     def copy(self, share_masks: bool = False) -> "Detection":
         """Return an independent deep copy of this detection.
 
@@ -431,6 +446,12 @@ class Detections:
         """Trace raster masks into `segments` on every detection in-place and return `self`."""
         for detection in self.detections:
             detection.masks_to_segments(tolerance=tolerance, keep_masks=keep_masks)
+        return self
+
+    def translate(self, dx: float, dy: float, canvas_shape: Optional[Tuple[int, int]] = None) -> 'Detections':
+        """Shift every detection's geometry in-place by `(dx, dy)` and return `self`."""
+        for detection in self.detections:
+            detection.translate(dx, dy, canvas_shape=canvas_shape)
         return self
 
     def copy(self, share_masks: bool = False) -> "Detections":

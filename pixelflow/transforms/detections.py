@@ -5,7 +5,6 @@ import numpy as np
 from typing import Dict, List, Literal, Optional, Tuple, Union
 from ..detections.detections import Detections, Detection
 from . import image as image_transforms
-from ..masks import shift_masks
 
 __all__ = [
     'rotate_detections',
@@ -25,17 +24,6 @@ def _record(detection: Detection, entry: Dict) -> None:
     if detection.metadata is None:
         detection.metadata = {}
     detection.metadata.setdefault('transforms', []).append(entry)
-
-
-def _translate_detection(detection: Detection, dx: float, dy: float, canvas_shape=None) -> None:
-    if detection.bbox is not None:
-        x1, y1, x2, y2 = detection.bbox
-        detection.bbox = [x1 + dx, y1 + dy, x2 + dx, y2 + dy]
-    if detection.keypoints:
-        detection.keypoints = [kp.with_xy(kp.x + dx, kp.y + dy) for kp in detection.keypoints]
-    if detection.segments:
-        detection.segments = [[x + dx, y + dy] for x, y in detection.segments]
-    detection.masks = shift_masks(detection.masks, dx, dy, canvas_shape)
 
 
 def _warp_detection(detection: Detection, matrix: np.ndarray, out_size: Tuple[int, int]) -> None:
@@ -266,7 +254,7 @@ def crop_detections(
                 mask[y1:y2, x1:x2] if isinstance(mask, np.ndarray) else mask
                 for mask in new_detection.masks
             ]
-        _translate_detection(new_detection, -x1, -y1)
+        new_detection.translate(-x1, -y1)
 
         # The box is cut at the crop's edges, so it describes the part of the object that
         # is in the cropped image.

@@ -776,3 +776,24 @@ class TestDetectionsErgonomics:
         assert mixed.class_ids.dtype == object and mixed.class_ids.tolist() == ["person", None]
         assert mixed.tracker_ids.dtype == object and mixed.tracker_ids.tolist() == [None, 5]
 
+    def test_translate_shifts_all_geometry_in_place(self):
+        mask = np.zeros((10, 10), dtype=bool)
+        mask[1:3, 2:4] = True
+        det = pf.Detection(
+            bbox=[2, 1, 4, 3],
+            keypoints=[pf.KeyPoint(x=3, y=2, id=0, name="nose")],
+            segments=[[2, 1], [4, 1], [4, 3], [2, 3]],
+            masks=[mask],
+        )
+        dets = pf.Detections([det])
+        returned = dets.translate(10, 20, canvas_shape=(40, 40))
+
+        assert returned is dets
+        assert det.bbox == [12.0, 21.0, 14.0, 23.0]
+        assert (det.keypoints[0].x, det.keypoints[0].y) == (13.0, 22.0)
+        assert det.segments[0] == [12.0, 21.0]
+        assert det.masks[0].shape == (40, 40)
+        assert det.masks[0][21:23, 12:14].all()
+        assert det.masks[0].sum() == 4
+
+

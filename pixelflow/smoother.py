@@ -3,7 +3,6 @@ from collections import defaultdict
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
 from pixelflow.detections import Detection, Detections
-from pixelflow.transforms.detections import _translate_detection
 
 if TYPE_CHECKING:
     from pixelflow.buffer import Buffer
@@ -111,7 +110,7 @@ def _filled_in(seen: List[_Sighting]) -> Optional[Detection]:
     dx = (bbox[0] + bbox[2] - previous.bbox[0] - previous.bbox[2]) / 2
     dy = (bbox[1] + bbox[3] - previous.bbox[1] - previous.bbox[3]) / 2
     raster = next((m for m in filled.masks or () if hasattr(m, 'shape')), None)
-    _translate_detection(filled, dx, dy, canvas_shape=None if raster is None else raster.shape)
+    filled.translate(dx, dy, canvas_shape=None if raster is None else raster.shape)
     filled.bbox = bbox
 
     if previous.confidence is not None and following.confidence is not None:

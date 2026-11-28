@@ -5,7 +5,6 @@ from typing import List, Literal, Tuple, Callable, Optional
 from .arrays import box_iou_batch, box_ios_batch
 from .detections import Detections, Detection
 from .masks import shift_masks
-from .transforms.detections import _translate_detection
 
 __all__ = ["SlicedInference", "auto_slice_size"]
 
@@ -87,7 +86,7 @@ class SlicedInference:
         shifted_results = Detections()
         for pred in predictions:
             shifted = pred.copy()
-            _translate_detection(shifted, offset_x, offset_y, canvas_shape=image_shape)
+            shifted.translate(offset_x, offset_y, canvas_shape=image_shape)
             shifted.metadata = {**(pred.metadata or {}), 'slice_id': slice_id}
             shifted_results.add_detection(shifted)
         return shifted_results
