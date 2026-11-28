@@ -141,25 +141,28 @@ def zones(
     if text_bg_color is None:
         text_bg_color = (0, 0, 0)  # Black background
     
-    # Create overlay for transparency effects
-    overlay = image.copy()
-    
+    img_h, img_w = image.shape[:2]
+
     for zone in zone_manager.zones:
         # Convert Shapely polygon to numpy array of points
         points = np.array(zone.polygon.exterior.coords[:-1], dtype=np.int32)
-        
-        # Draw filled zone if enabled
-        if draw_filled and opacity > 0:
-            # Create zone mask
-            zone_overlay = image.copy()
-            cv2.fillPoly(zone_overlay, [points], zone.color)
-            # Blend with original
-            cv2.addWeighted(zone_overlay, opacity, overlay, 1 - opacity, 0, overlay)
-        
+
+        # Draw filled zone inside its clipped bounding ROI (no full-frame copy)
+        if draw_filled and opacity > 0 and len(points) > 0:
+            rx1 = max(0, int(points[:, 0].min()))
+            ry1 = max(0, int(points[:, 1].min()))
+            rx2 = min(img_w, int(points[:, 0].max()) + 1)
+            ry2 = min(img_h, int(points[:, 1].max()) + 1)
+            if rx1 < rx2 and ry1 < ry2:
+                roi = image[ry1:ry2, rx1:rx2]
+                zone_overlay = roi.copy()
+                cv2.fillPoly(zone_overlay, [points - (rx1, ry1)], zone.color)
+                cv2.addWeighted(zone_overlay, opacity, roi, 1 - opacity, 0, roi)
+
         # Draw zone border if enabled
         if draw_border:
-            cv2.polylines(overlay, [points], True, zone.color, border_thickness, cv2.LINE_AA)
-        
+            cv2.polylines(image, [points], True, zone.color, border_thickness, cv2.LINE_AA)
+
         # Prepare text labels
         labels = []
         if show_names:
@@ -169,52 +172,47 @@ def zones(
             if hasattr(zone, 'total_entered') and zone.total_entered > 0:
                 count_text += f" (Total: {zone.total_entered})"
             labels.append(count_text)
-        
+
         # Draw text if we have labels
         if labels:
             # Calculate text position based on zone centroid
             centroid = zone.polygon.centroid
             text_x = int(centroid.x)
             text_y = int(centroid.y)
-            
+
             # Adjust position based on count_position parameter
             if count_position == 'top':
-                # Find topmost point of polygon
                 min_y = np.min(points[:, 1])
                 text_y = min_y + 30
             elif count_position == 'bottom':
-                # Find bottommost point of polygon
                 max_y = np.max(points[:, 1])
                 text_y = max_y - 30
-            
+
             # Draw each label line
             y_offset = 0
             for label in labels:
-                # Calculate text size
                 font = cv2.FONT_HERSHEY_SIMPLEX
                 text_size, baseline = cv2.getTextSize(label, font, font_scale, font_thickness)
-                
-                # Calculate text position (centered)
+
                 label_x = text_x - text_size[0] // 2
                 label_y = text_y + y_offset
-                
-                # Draw text background if opacity > 0
+
+                # Draw semi-transparent text background inside its ROI
                 if text_bg_opacity > 0:
-                    # Create background rectangle with padding
                     bg_padding = params['padding']
-                    bg_x1 = label_x - bg_padding
-                    bg_y1 = label_y - text_size[1] - bg_padding
-                    bg_x2 = label_x + text_size[0] + bg_padding
-                    bg_y2 = label_y + baseline + bg_padding
-                    
-                    # Draw semi-transparent background
-                    text_overlay = overlay.copy()
-                    cv2.rectangle(text_overlay, (bg_x1, bg_y1), (bg_x2, bg_y2), text_bg_color, -1)
-                    cv2.addWeighted(text_overlay, text_bg_opacity, overlay, 1 - text_bg_opacity, 0, overlay)
-                
+                    bx1 = max(0, label_x - bg_padding)
+                    by1 = max(0, label_y - text_size[1] - bg_padding)
+                    bx2 = min(img_w, label_x + text_size[0] + bg_padding + 1)
+                    by2 = min(img_h, label_y + baseline + bg_padding + 1)
+                    if bx1 < bx2 and by1 < by2:
+                        bg_roi = image[by1:by2, bx1:bx2]
+                        bg_fill = np.empty_like(bg_roi)
+                        bg_fill[:] = text_bg_color
+                        cv2.addWeighted(bg_fill, text_bg_opacity, bg_roi, 1 - text_bg_opacity, 0, bg_roi)
+
                 # Draw text
                 cv2.putText(
-                    overlay,
+                    image,
                     label,
                     (label_x, label_y),
                     font,
@@ -223,9 +221,7 @@ def zones(
                     font_thickness,
                     cv2.LINE_AA
                 )
-                
+
                 y_offset += text_size[1] + baseline + 10  # Space between lines
-    
-    # Copy overlay back to image
-    image[:] = overlay
+
     return image

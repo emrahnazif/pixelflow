@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`Detections.filter_by_class_name(class_names, case_sensitive=False, exclude=False)` filters detections by `class_name`**, case-insensitive by default, so closed-vocabulary and open-vocabulary models alike can be filtered by name without looking up numeric class IDs. `filter_by_class_id` stays strictly for `class_id` and now also accepts `exclude=True`. `remap_class_ids` accepts an optional `to_name` to assign a new `class_name` instead of clearing it to `None`.
+
+### Fixed
+
+- **`colors.py` palettes are now true RGB**, matching their color names. `DEFAULT_PALETTE` and parts of `VIBRANT_PALETTE` and `PASTEL_PALETTE` still held BGR tuples from OpenCV, so "Vivid Orange" drew blue and "Strong Blue" drew orange.
+- **`Detection.copy()` deep-copies `metadata`**, so branching transform pipelines no longer share and corrupt `metadata["transforms"]`.
+- **`Detections[start:stop]` returns a `Detections` collection instead of a plain `list`**, matching `Classifications` so slices chain with filters and annotators.
+- **`from_ultralytics` now converts oriented bounding box (`result.obb`) models** (keeping the four rotated corners in `segments` and the hull in `bbox`) and no longer retains raw `result.masks` on the returned `Detections` (which kept GPU mask tensors alive).
+- **`from_supervision` and `from_rfdetr` now read `data["class_name"]` and `tracker_id`**, and leave `class_name` as `None` instead of fabricating `str(class_id)` when no names are supplied.
+- **`SlicedInference` NMM box merging preserves every detection field** (including `inference_id`, `tracker_id`, `labels`, `zones` and timing) without sharing mutable lists or metadata.
+- **`Crossing.minimum_distance` now checks movement on an object's first crossing too** (it previously only recorded positions once a crossing triggered), and `Crossings.update` resets `detection.line_crossings` per call so repeated calls do not duplicate events.
+- **`pf.annotate.label` keeps labels inside the image bounds** (a `top_left` label on a box at `y = 0` is no longer clipped off the top) and scales text stroke thickness with image size.
+- **`pf.annotate.filled_box`, `grid_overlay` and `zones` now blend inside each shape's bounding rectangle** instead of copying the full frame for every box or zone, and `filled_box` and `grid_overlay` are listed in `pixelflow.annotators.__all__`.
+- **Point-only zone strategies skip allocating a Shapely `box` per detection**, avoiding unnecessary geometry work on every frame.
+
 ## [0.11.0] - 2026-11-21
 
 The docs come with the package, so coding agents can read the docs of the installed version

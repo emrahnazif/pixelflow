@@ -122,6 +122,22 @@ class TestLabel:
         before = canvas()
         assert np.array_equal(pf.annotate.label(before.copy(), pf.Detections()), before)
 
+    def test_label_at_top_edge_stays_inside_image(self):
+        """Regression: a top_left label on a box at y1=0 was drawn off-screen at y < 0."""
+        before = canvas()
+        after = pf.annotate.label(before.copy(), detections([[20, 0, 120, 80]]),
+                                  texts=["person"], position="top_left")
+        assert marked(before, after) > 0
+
+    def test_default_palette_is_true_rgb(self):
+        """Regression: DEFAULT_PALETTE held BGR tuples labeled as RGB (orange drew blue)."""
+        orange = pf.colors.DEFAULT_PALETTE[0]
+        blue = pf.colors.DEFAULT_PALETTE[1]
+        red = pf.colors.DEFAULT_PALETTE[3]
+        assert orange[0] > orange[2]   # R > B for Vivid Orange
+        assert blue[2] > blue[0]       # B > R for Strong Blue
+        assert red[0] > red[2]         # R > B for Vivid Red
+
 
 # ============================================================================
 # mask / filled_box -- opacity blending

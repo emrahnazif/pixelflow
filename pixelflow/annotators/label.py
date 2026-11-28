@@ -117,10 +117,13 @@ def label(
     if len(detections) == 0:
         return image
 
-    # Get adaptive font scale if not provided
+    # Get adaptive font parameters if not provided
+    params = _get_adaptive_params(image)
     if font_scale is None:
-        params = _get_adaptive_params(image)
         font_scale = params['font_scale']
+        font_thickness = params['font_thickness']
+    else:
+        font_thickness = max(1, int(round(font_scale * 2)))
 
 
     # Handle template strings, lists, or auto-generation
@@ -157,7 +160,7 @@ def label(
 
     # Process each detection
     font = cv2.FONT_HERSHEY_SIMPLEX
-    font_thickness = 1
+    img_h, img_w = image.shape[:2]
 
     for idx, (detection, text) in enumerate(zip(detections, texts)):
         if not text:
@@ -209,6 +212,10 @@ def label(
             label_x = x2 - rect_width  # Align with bbox right edge
         else:  # center
             label_x = x1 + (x2 - x1 - rect_width) // 2
+
+        # Clamp label rectangle to stay inside image boundaries
+        label_x = max(0, min(label_x, max(0, img_w - rect_width)))
+        label_y = max(0, min(label_y, max(0, img_h - rect_height)))
 
 
         # Get background color

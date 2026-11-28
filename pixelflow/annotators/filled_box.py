@@ -98,21 +98,29 @@ def filled_box(
     # Clamp opacity to valid range
     opacity = max(0.0, min(1.0, opacity))
     
-    # First draw the filled boxes
+    img_h, img_w = image.shape[:2]
+
+    # Blend strictly inside each box's clipped ROI rather than copying the full frame
     for result in detections:
         bbox = result.bbox
         x1, y1, x2, y2 = map(int, bbox)
-        
-        # Get color for this prediction
+        if x1 > x2:
+            x1, x2 = x2, x1
+        if y1 > y2:
+            y1, y2 = y2, y1
+
+        rx1, ry1 = max(0, x1), max(0, y1)
+        rx2, ry2 = min(img_w, x2 + 1), min(img_h, y2 + 1)
+        if rx1 >= rx2 or ry1 >= ry2:
+            continue
+
         color = _get_color_for_prediction(result, colors)
-        
-        # Create overlay for this box
-        overlay = image.copy()
-        
-        # Draw filled rectangle on overlay
-        cv2.rectangle(overlay, (x1, y1), (x2, y2), color, thickness=cv2.FILLED)
-        
-        # Blend overlay with original image
-        cv2.addWeighted(overlay, opacity, image, 1 - opacity, 0, image)
-    
+        roi = image[ry1:ry2, rx1:rx2]
+        if opacity >= 1.0:
+            roi[:] = color
+        elif opacity > 0.0:
+            fill = np.empty_like(roi)
+            fill[:] = color
+            cv2.addWeighted(fill, opacity, roi, 1 - opacity, 0, roi)
+
     return image

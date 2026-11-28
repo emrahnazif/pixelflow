@@ -43,6 +43,8 @@ __all__ = [
     'anchors',
     'box',
     'classification',
+    'filled_box',
+    'grid_overlay',
     'label',
     'mask',
     'keypoint',

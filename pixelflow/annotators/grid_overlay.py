@@ -135,27 +135,30 @@ def grid_overlay(
         # Get color for this prediction
         color = _get_color_for_prediction(result, colors)
         
-        # Draw filled checkerboard pattern if requested
-        if filled and opacity is not None:
-            overlay = image.copy()
-            cell_width = width / cols
-            cell_height = height / rows
-            
-            # Create checkerboard pattern
-            for row in range(rows):
-                for col in range(cols):
-                    # Alternate pattern: fill when (row + col) is even
-                    if (row + col) % 2 == 0:
-                        cell_x1 = int(x1 + col * cell_width)
-                        cell_y1 = int(y1 + row * cell_height)
-                        cell_x2 = int(x1 + (col + 1) * cell_width)
-                        cell_y2 = int(y1 + (row + 1) * cell_height)
-                        
-                        cv2.rectangle(overlay, (cell_x1, cell_y1), (cell_x2, cell_y2),
-                                    color, thickness=cv2.FILLED)
-            
-            # Blend overlay with original image
-            cv2.addWeighted(overlay, opacity, image, 1 - opacity, 0, image)
+        # Draw filled checkerboard pattern if requested (ROI-bounded, no full-frame copy)
+        if filled and opacity is not None and opacity > 0:
+            img_h, img_w = image.shape[:2]
+            rx1, ry1 = max(0, x1), max(0, y1)
+            rx2, ry2 = min(img_w, x2 + 1), min(img_h, y2 + 1)
+            if rx1 < rx2 and ry1 < ry2:
+                roi = image[ry1:ry2, rx1:rx2]
+                roi_overlay = roi.copy()
+                cell_width = width / cols
+                cell_height = height / rows
+
+                # Create checkerboard pattern in ROI coordinates
+                for row in range(rows):
+                    for col in range(cols):
+                        if (row + col) % 2 == 0:
+                            cell_x1 = int(x1 + col * cell_width) - rx1
+                            cell_y1 = int(y1 + row * cell_height) - ry1
+                            cell_x2 = int(x1 + (col + 1) * cell_width) - rx1
+                            cell_y2 = int(y1 + (row + 1) * cell_height) - ry1
+
+                            cv2.rectangle(roi_overlay, (cell_x1, cell_y1), (cell_x2, cell_y2),
+                                          color, thickness=cv2.FILLED)
+
+                cv2.addWeighted(roi_overlay, opacity, roi, 1 - opacity, 0, roi)
         
         # Draw vertical grid lines
         for i in range(1, cols):
