@@ -407,9 +407,6 @@ json_str = detections.to_json()
 data = detections.to_dict()
 df = pd.DataFrame(data)
 
-# With metrics
-report = detections.to_json_with_metrics()
-
 # And back - masks decoded, keypoints rebuilt, every field restored
 detections = pf.Detections.from_json(json_str)
 detections = pf.Detections.from_dict(data)

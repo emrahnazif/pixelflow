@@ -171,12 +171,12 @@ class TestPromises:
 
     def test_keeps_every_field_and_shares_masks(self):
         mask = np.zeros((20, 20), dtype=bool)
-        frames = [tracked([[0, 0, 10, 10]], [1], labels=["walking"], total_time=3.0,
+        frames = [tracked([[0, 0, 10, 10]], [1], text="walking", total_time=3.0,
                           first_seen_time=1.0, metadata={"camera": 2}, masks=[mask],
                           zones=[0], zone_names=["Door"]) for _ in range(5)]
         frames[2][0].line_crossings = [{"line_id": 0, "line_name": "Middle", "direction": "in"}]
         [result] = pf.smooth(buffered(frames))
-        assert result.labels == ["walking"] and result.metadata == {"camera": 2}
+        assert result.text == "walking" and result.metadata == {"camera": 2}
         assert (result.total_time, result.first_seen_time) == (3.0, 1.0)
         assert result.zones == [0] and result.zone_names == ["Door"]
         assert result.line_crossings == [{"line_id": 0, "line_name": "Middle", "direction": "in"}]

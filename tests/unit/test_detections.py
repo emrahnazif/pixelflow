@@ -91,13 +91,13 @@ class TestDetection:
             confidence=0.95,
             class_id=0,
             class_name="person",
-            labels=["person 0.95"]
+            text="person 0.95"
         )
         assert det.bbox == [100, 100, 200, 200]
         assert det.confidence == 0.95
         assert det.class_id == 0
         assert det.class_name == "person"
-        assert det.labels == ["person 0.95"]
+        assert det.text == "person 0.95"
 
     def test_detection_with_mask(self):
         """Test detection with binary mask."""
@@ -501,7 +501,6 @@ def full_detection():
         keypoints=[pf.KeyPoint(25.5, 12, 0, "nose", 0.91), pf.KeyPoint(40, 22.75, 1)],
         class_id=3,
         class_name="cat",
-        labels=["indoor", "pet"],
         confidence=0.876,
         tracker_id=7,
         metadata={"source": "cam-1", "tags": [1, 2]},
@@ -648,7 +647,6 @@ class TestFromDict:
         restored = pf.Detection.from_dict(original.to_dict())
         restored.metadata["tags"].append(3)
         restored.zones.append("z2")
-        restored.labels.append("extra")
         restored.line_crossings[0]["direction"] = "out"
         restored.masks[0][:] = False
 
@@ -682,12 +680,6 @@ class TestFromDict:
         assert len(pf.Detections.from_dict([])) == 0
         assert len(pf.Detections.from_json("[]")) == 0
         assert len(pf.Detections.from_json(pf.Detections().to_json())) == 0
-
-    def test_report_with_metrics_reads_too(self, sample_detections):
-        """Its rows carry extra keys, which are ignored like any other unknown key."""
-        rows = json.loads(sample_detections.to_json_with_metrics())
-
-        assert pf.Detections.from_dict(rows).to_dict() == sample_detections.to_dict()
 
     def test_restored_result_behaves_like_a_fresh_one(self):
         mask = np.zeros((100, 120), dtype=bool)

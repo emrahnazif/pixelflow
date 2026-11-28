@@ -215,7 +215,6 @@ class Detection:
                              which names one class from a fixed vocabulary the model was trained
                              on; `text` is per-instance content the model produced, drawn from no
                              vocabulary. A detection can have both, either, or neither.
-        labels (Optional[List[str]]): Additional classification labels or attributes.
         confidence (Optional[float]): Detection confidence score [0.0-1.0], rounded by
                                      `round_to_decimal` to the shared CONFIDENCE_DECIMALS
                                      precision so every result type reports it identically.
@@ -288,7 +287,6 @@ class Detection:
                  keypoints: Optional[List[KeyPoint]] = None,
                  class_id: Optional[Union[int, str]] = None,
                  class_name: Optional[str] = None,
-                 labels: Optional[List[str]] = None,
                  confidence: Optional[float] = None,
                  tracker_id: Optional[int] = None,
                  metadata: Optional[Dict[str, Any]] = None,
@@ -306,7 +304,6 @@ class Detection:
         self.class_id = class_id
         self.class_name = class_name
         self.text = text
-        self.labels = labels
         self.confidence = round_to_decimal(confidence)
         self.tracker_id = tracker_id
 
@@ -449,7 +446,6 @@ class Detection:
             "class_id": to_python_type(self.class_id),
             "class_name": self.class_name,
             "text": self.text,
-            "labels": self.labels,
             "confidence": to_python_type(self.confidence),
             "tracker_id": to_python_type(self.tracker_id),
             "metadata": self.metadata,
@@ -768,7 +764,6 @@ class Detection:
             class_id=self.class_id,
             class_name=self.class_name,
             text=self.text,
-            labels=self.labels.copy() if self.labels else None,
             confidence=self.confidence,
             tracker_id=self.tracker_id,
             metadata=copy_module.deepcopy(self.metadata) if self.metadata is not None else None,
@@ -834,17 +829,6 @@ class Detections:
     
     def __init__(self):
         self.detections: List[Detection] = []
-
-    def show(self) -> None:
-        """
-        Display annotated image with detections (placeholder for future implementation).
-        
-        Notes:
-            - Placeholder method for future visualization features
-            - Will integrate with annotation and display modules
-        """
-        # Display the annotated image
-        pass
 
     def add_detection(self, detection: Detection) -> None:
         """
@@ -1240,36 +1224,6 @@ class Detections:
               is restored and what is dropped
         """
         return cls.from_dict(json.loads(text))
-
-    def to_json_with_metrics(self) -> str:
-        """
-        Convert detections to JSON with additional analytics metrics for comprehensive reporting.
-        
-        Generates a JSON representation that includes both detection data and computed
-        analytics metrics for comprehensive reporting and analysis workflows.
-        
-        Returns:
-            str: JSON string with detections and computed metrics including counts,
-                confidence statistics, and spatial analytics (placeholder for future features).
-        
-        Example:
-            >>> import pixelflow as pf
-            >>> 
-            >>> # Export with analytics
-            >>> json_with_stats = detections.to_json_with_metrics()
-            >>> 
-            >>> # Save comprehensive report
-            >>> with open("detection_report.json", "w") as f:
-            ...     f.write(json_with_stats)
-        
-        Notes:
-            - Currently identical to to_json(), future versions will include analytics
-            - Planned metrics: detection counts, confidence distributions, zone statistics
-            - Will include class distribution, temporal analytics, and spatial statistics
-            - Designed for comprehensive reporting and dashboard integration
-        """
-        detections_dict = [detection.to_dict() for detection in self.detections]
-        return json.dumps(detections_dict, indent=4)
 
 
 # Import filter methods and attach them to Detections class for zero overhead

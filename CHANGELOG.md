@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pf.annotate.filled_box`, `grid_overlay` and `zones` now blend inside each shape's bounding rectangle** instead of copying the full frame for every box or zone, and `filled_box` and `grid_overlay` are listed in `pixelflow.annotators.__all__`.
 - **Point-only zone strategies skip allocating a Shapely `box` per detection**, avoiding unnecessary geometry work on every frame.
 
+### Removed
+
+- **Removed dead `Detections.show()`, `Detections.to_json_with_metrics()`, and unused `Detection.labels`.** `show()` was a no-op, `to_json_with_metrics()` was identical to `to_json()`, and `labels` was unused across converters, filters and annotators (`metadata` holds custom per-detection attributes).
+
 ## [0.11.0] - 2026-11-21
 
 The docs come with the package, so coding agents can read the docs of the installed version
