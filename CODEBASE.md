@@ -1,7 +1,7 @@
 # PixelFlow Codebase Memory & Architecture Map
 
 Maintainer reference for fast orientation without rescanning the repository.
-Last verified against `v0.11.0` (commit `6f0f8ef`, 971 passed / 2 skipped in ~4s via `.venv/bin/python -m pytest -q --no-cov`).
+Last verified against `main` (1002 passed / 2 skipped in ~2.1s via `.venv/bin/python -m pytest -q --no-cov`).
 
 ---
 
@@ -45,21 +45,21 @@ Last verified against `v0.11.0` (commit `6f0f8ef`, 971 passed / 2 skipped in ~4s
 | Module / Package | Owns | Key Symbols & Notes |
 |---|---|---|
 | `__init__.py` | Top-level exports + PEP 562 lazy `tracker` | Re-exports `detections.__all__`, `classifications.__all__`, `annotate`, `transform`, `colors`, media classes/fns, `mask_to_polygon`, `Zones`, `Crossings`, `SlicedInference`, `auto_slice_size`, `Buffer`, `smooth`, `TimeTracker`. |
-| `detections/detections.py` | `KeyPoint`, `Detection`, `Detections` | Object-oriented (list of `Detection` objects, not columnar NumPy). Dynamically attaches all filter functions from `filters.py` onto `Detections`. |
+| `detections/detections.py` | `KeyPoint`, `Detection`, `Detections` | Object-oriented (list of `Detection` objects) with iterable init, slicing returning `Detections`, `+` / `merge()`, `filter(predicate)`, `copy(share_masks=...)`, `to_json(indent=4)`, vectorized `.xyxy` / `.confidences` / `.class_ids` / `.tracker_ids`. Dynamically attaches all filter functions from `filters.py`. |
 | `detections/converters.py` | Model → `Detections` adapters | `from_arrays` (core array entry), `from_ultralytics` (det/seg/pose/OBB), `from_detectron2`, `from_mayaku`, `from_florence2`, `from_transformers` (pipeline & post_process), `from_sam`, `from_efficienttam`, `from_supervision`, `from_rfdetr`, `from_falcon_perception`, `from_easyocr`. |
-| `detections/filters.py` | 15 chainable methods on `Detections` | `filter_by_confidence`, `filter_by_class_id`, `filter_by_class_name`, `remap_class_ids`, `filter_by_size`, `filter_by_dimensions`, `filter_by_aspect_ratio`, `filter_by_zones`, `filter_by_position`, `filter_by_relative_size`, `filter_by_tracking_duration`, `filter_by_first_seen_time`, `filter_tracked_objects`, `remove_duplicates`, `filter_overlapping`. |
-| `classifications/` | `Classification`, `Classifications`, converters | `from_scores`, `from_ultralytics_classification`. `top1`, `top_k(n)`, `filter_by_confidence`, slicing returns `Classifications`. |
-| `arrays.py` | Shared tensor/list → numpy helper | `to_numpy()` (detaches torch tensors, passes `None` through). |
+| `detections/filters.py` | 15 chainable methods on `Detections` | `filter_by_confidence`, `filter_by_class_id`, `filter_by_class_name`, `remap_class_ids`, `filter_by_size`, `filter_by_dimensions`, `filter_by_aspect_ratio`, `filter_by_zones`, `filter_by_position`, `filter_by_relative_size`, `filter_by_tracking_duration`, `filter_by_first_seen_time`, `filter_tracked_objects`, `remove_duplicates` (`class_agnostic`), `filter_overlapping`. All share raster masks (`share_masks=True`) and use vectorized `box_iou_batch`. |
+| `classifications/` | `Classification`, `Classifications`, converters | `from_scores`, `from_ultralytics_classification`. `top1`, `top_k(n)`, `filter_by_confidence`, `to_json(indent=4)`, slicing returns `Classifications`. |
+| `arrays.py` | Shared tensor/list → numpy & IoU helpers | `to_numpy()` (detaches torch tensors, passes `None` through), pure-NumPy `box_iou_batch`, `box_ios_batch` (used by `filters.py` and `slicer.py` without loading `scipy`). |
 | `labels.py` | Shared class/keypoint name resolution | `get_label_info`, `build_name_index`. Supports `List[str]`, `Dict[int, str]`, `List[dict]` (`id`, `name`, `keypoints`). Never invents names. |
 | `validators.py` | Shared precision & geometry validation | `round_coord`, `validate_bbox`, `validate_segments`, `round_to_decimal`. |
 | `serialization.py` | Shared `from_dict` machinery | `constructor_fields`, `own`. |
 | `masks.py` | Mask geometry & shifting | `mask_to_polygon`, `simplify_polygon` (OpenCV), `shift_masks` (handles negative offsets & clipping). |
 | `media.py` | Image/video/camera I/O & display | `VideoReader` (`stride`, `start`, `rate`, `read_frame`, `timestamps`, `frame_number`, `frame_time`), `CameraStream`, `VideoWriter`, `read_image`, `save_image`, `encode_image`, `read_video`, `display_image`, `display_video`, `close_display`, `to_pil`, `from_pil`. |
-| `colors.py` | Color palettes & assignment | `DEFAULT_PALETTE`, `VIBRANT_PALETTE`, `PASTEL_PALETTE`, `PALETTES`, `_get_color_for_prediction` (class_id mod palette), `_color_for_id` (golden-ratio HSV via CRC32). |
-| `annotators/` | Functional in-place drawing (`pf.annotate.*`) | Exported: `anchors`, `box`, `classification`, `filled_box`, `label`, `mask`, `keypoint`, `keypoint_skeleton`, `blur`, `pixelate`, `oval`, `polygon`, `zones`, `crossings`. Shared helpers in `utils.py` (`_get_adaptive_params`, `_meets_confidence`, `_caption_with_score`). |
+| `colors.py` | Color palettes & assignment | `DEFAULT_PALETTE`, `VIBRANT_PALETTE`, `PASTEL_PALETTE`, `PALETTES`, `_get_color_for_prediction(..., color_by='class'|'track'|'instance', index=0)`, `_color_for_id` (golden-ratio HSV via CRC32). |
+| `annotators/` | Functional in-place drawing (`pf.annotate.*`) | Exported: `anchors`, `box`, `classification`, `filled_box`, `label`, `mask`, `keypoint`, `keypoint_skeleton`, `blur`, `pixelate`, `oval`, `polygon`, `zones`, `crossing`, `crossings` (`**kwargs` forwarded). All detection annotators accept `color_by`. Shared helpers in `utils.py` (`_get_adaptive_params`, `_meets_confidence`, `_caption_with_score`). |
 | `tracker/` | 5 MOT trackers ported from `roboflow/trackers` | `ByteTrack`, `SORT`, `OCSORT`, `BoTSORT` (with CMC, no ReID), `CBIoU`, plus IoU variants & state estimators. `BaseTracker` handles `Detections` ↔ numpy adapter, timestamps, `tracked_objects`, `share_masks=True`. Provenance in `tracker/UPSTREAM.md`. |
-| `strategies.py` | Box anchor & Shapely region tests | 9 point strategies (`POINT_STRATEGIES`) + 5 box/area strategies (`any_corner`, `all_corners`, `overlap`, `contains`, `percentage`). Used by `zones.py`, `crossings.py`, `annotators/anchors.py`. |
-| `zones.py` | `Zone`, `Zones` | Polygon zones using Shapely. Tracks `current_count`, `total_entered`, `_tracked_ids`. Updates `det.zones`, `det.zone_names` in place. |
+| `strategies.py` | Box anchor & Shapely region tests | 9 point strategies (`POINT_STRATEGIES`) + 5 box/area strategies (`any_corner`, `all_corners`, `overlap`, `contains`, `percentage`); accepts `prepared_region` for fast Shapely prepared checks. Used by `zones.py`, `crossings.py`, `annotators/anchors.py`. |
+| `zones.py` | `Zone`, `Zones` | Polygon zones using Shapely (`shapely.prepared.prep` cached per zone). Tracks `current_count`, `total_entered`, `_tracked_ids`. Updates `det.zones`, `det.zone_names` in place. |
 | `crossings.py` | `Crossing`, `Crossings` | Line-crossing counting with side history, `boundary_margin`, `debounce_time`, `minimum_distance`, per-class counts. Updates `det.line_crossings`. |
 | `timer.py` | `TimeTracker` | Tracks `first_seen_time`, `total_time`, zone entry times, crossing times (frame-based with `fps` or wall-clock). |
 | `buffer.py` | `Buffer` | Rolling temporal frame+results buffer (`update` returns `(None, None)` while filling, `flush()` drains tail, `get_temporal_context()`). |
@@ -76,22 +76,14 @@ Last verified against `v0.11.0` (commit `6f0f8ef`, 971 passed / 2 skipped in ~4s
 
 ## 4. Verified Bugs, Technical Debt & Sharp Edges
 
-### Correctness Bugs (Remaining)
+### Correctness Bugs & Technical Debt (Remaining)
 1. **`from_ultralytics` remaining issues** (`pixelflow/detections/converters.py:589-767`):
    - Gives pose keypoints `name=None` unless user manually passes COCO keypoint names, causing `annotate.keypoint_skeleton` to silently draw nothing.
    - Multi-image list silently takes `[0]` (unlike `from_ultralytics_classification`, which raises).
-2. **`SlicedInference.merge_predictions` with `class_id=None`** (`pixelflow/slicer.py:570`): `pred_i.class_id != pred_j.class_id` merges all `class_id=None` detections (OCR/SAM) together.
-3. **Annotator API inconsistencies**:
-   - `label.py`: ASCII-only (`cv2.putText` renders non-ASCII / Unicode OCR as `????`); lacks `colors`/`palette` param; uses `"center_left"` while `anchors.py`/`strategies.py` use `"left_center"`.
-   - `annotators/__init__.py`: `crossing()` (per-line with styling options) is not exported, while `crossings()` accepts zero options.
-4. **`README.md` drift**:
-   - Shows non-existent methods/args: `filter_by_text_level`, `filter_by_text_language`, `filter_by_confidence(min_confidence=...)`, `filter_by_position(max_x=...)`, `crossings.add_line(..., direction=...)`, `crossings.get_counts()`, and uses `cv2.imread(...)` (BGR).
+2. **`label.py` Unicode**: `cv2.putText` is ASCII-only (renders non-ASCII / Unicode OCR as `????`); planned to be replaced by a cached TrueType Pillow engine in Phase 1.5.
 
 ### Performance Hotspots (Remaining)
-1. **Filters deep-copy raster masks on every chain step** (`filters.py`): Every filter calls `detection.copy()`, copying full-frame mask arrays per step instead of sharing (`share_masks=True`).
-2. **`Zone` doesn't use `shapely.prepared.prep(polygon)`** for repeated zone containment tests.
-3. **Python-loop O(N²) IoU in `filters.py` and `slicer.py`**: `remove_duplicates`, `filter_overlapping`, and `SlicedInference.merge_predictions` compute pairwise IoU in Python loops instead of vectorized `box_iou_batch` (which already exists in `tracker/utils/iou.py`).
-4. **`SlicedInference.predict`** runs one slice at a time with no batch callback support.
+1. **`SlicedInference.predict`** runs one slice at a time with no batch callback support.
 
 ---
 
@@ -104,7 +96,6 @@ Last verified against `v0.11.0` (commit `6f0f8ef`, 971 passed / 2 skipped in ~4s
 - **Oriented Bounding Boxes (OBB)**: `segments` can hold 4 corners, but no first-class OBB utilities (rotated IoU, rotated NMS, `from_ultralytics` OBB, `from_mayaku` `rboxes`, oriented box drawing).
 - **Metrics & Evaluation**: No mAP, confusion matrix, F1/Precision/Recall, IoU matrix utilities, or tracking metrics (HOTA/MOTA/IDF1) — a huge pillar of `supervision` (`sv.metrics`).
 - **Dataset I/O & Format Conversion**: No COCO / YOLO / Pascal VOC / Roboflow dataset loaders, splitters, mergers, or exporters (another core pillar of `supervision`: `sv.DetectionDataset`).
-- **Visualization Polish**: No color-by-track-ID / color-by-index lookup (`ColorLookup.TRACK` equivalent), no trace/trail annotator (stubbed), no heatmap annotator (stubbed), no corner-box / halo / rich-Unicode label / collision-avoiding label layout, no image grid/collage (`plot_images_grid`).
-- **Container Ergonomics**: `Detections` lacks `__init__(detections=...)`, slicing returning `Detections`, `+` / `merge()`, `filter(predicate)`, boolean/index selection, `class_agnostic` NMS, vectorized array views (`.xyxy`, `.confidence`, `.class_id`, `.tracker_id` properties or similar).
-- **Converters**: Missing `from_transformers` (HuggingFace DETR/RT-DETR/OWL-ViT/GroundingDINO/SegFormer/Mask2Former), `from_mmdet`, `from_onnx` / generic VLM parsers (Qwen-VL, PaliGemma, Gemini, Molmo normalized coords), PaddleOCR / RapidOCR / Tesseract.
+- **Visualization Polish**: No trace/trail annotator, no heatmap annotator, no corner-box / halo / rich-Unicode label / collision-avoiding label layout, no image grid/collage (`plot_images_grid`), no composable themes/templates (Phase 1.5).
+- **Converters**: Missing `from_mmdet`, `from_onnx` / generic VLM parsers (Qwen-VL, PaliGemma, Gemini, Molmo normalized coords), PaddleOCR / RapidOCR / Tesseract.
 - **Live Video / Stream Production Readiness**: `CameraStream` has no drop-stale-frame reader thread or auto-reconnect policy (noted as deferred in `media.py:726`).
