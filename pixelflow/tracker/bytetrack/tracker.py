@@ -20,54 +20,10 @@ from pixelflow.tracker.utils.state_representations import (
 
 
 class ByteTrack(BaseTracker):
-    """ByteTrack operates online by processing all detector outputs, categorizing them by confidence thresholds to
-    enable a two-stage association process. High-score boxes are initially linked to tracklets via Kalman filter
-    predictions and IoU-based Hungarian matching. Low-score boxes follow
-    in a secondary matching phase using pure motion similarity to revive occluded tracks. Tracks without matches are
-    kept briefly for potential re-association, preventing premature termination. This inclusive approach addresses
-    common pitfalls in detection filtering, establishing ByteTrack as a flexible enhancer for existing tracking
-    frameworks.
+    """ByteTrack two-stage IoU multi-object tracker (high-confidence match, then low-confidence recovery).
 
-    ByteTrack excels in dense environments, where its low-score recovery mechanism
-    minimizes missed detections and enhances overall trajectory completeness. It
-    consistently improves performance across diverse datasets, demonstrating robustness
-    and generalization. The tracker's speed remains competitive, facilitating
-    integration into production pipelines. On the downside, it is highly dependent on
-    detector quality, with performance drops in noisy or low-resolution inputs.
-    Additionally, the motion-only secondary association may lead to erroneous matches
-    in scenes with similar moving objects.
-
-    Note:
-        A detection without a confidence counts as fully confident (``1.0``).
-        When no detection has one, ByteTrack works like SORT: a single IoU match,
-        without the low-confidence recovery stage.
-
-    Args:
-        lost_track_buffer: Non-negative `int` specifying number of 30 FPS frames
-            to buffer when a track is lost. `0` deletes a confirmed track on the
-            first missed frame. Increasing this value enhances occlusion
-            handling but may increase ID switching for disappearing objects.
-        frame_rate: `float` specifying video frame rate in frames per second.
-            Must be positive; `None` means 30. Used to scale the lost track buffer for consistent
-            tracking across different frame rates.
-        track_activation_threshold: `float` specifying minimum detection
-            confidence to create new tracks. Higher values reduce false
-            positives but may miss low-confidence objects.
-        minimum_consecutive_frames: `int` specifying number of consecutive
-            frames before a track is considered valid. Before reaching this
-            threshold, their detections get `tracker_id = None`.
-        minimum_iou_threshold: `float` specifying IoU threshold for associating
-            detections to existing tracks. Higher values require more overlap.
-        high_conf_det_threshold: `float` specifying threshold for separating
-            high and low confidence detections in the two-stage association.
-        state_estimator_class: State estimator class to use for Kalman filter.
-            Defaults to `XYXYStateEstimator`. Can also use
-            `XCYCSRStateEstimator` for center-based representation.
-        iou: IoU similarity metric instance to use for data association.
-            Defaults to standard `IoU`. Can be replaced with any `BaseIoU`
-            subclass (e.g. GIoU, DIoU, CIoU) to change how bounding-box
-            similarity is computed during the association step.
-            ``None`` (the default) means ``IoU()``.
+    Detections without a confidence are treated as `1.0`; `lost_track_buffer` is in 30 FPS frames
+    and scales with `frame_rate` (`None` means 30).
     """
 
     def __init__(
@@ -103,33 +59,9 @@ class ByteTrack(BaseTracker):
         frame: np.ndarray | None = None,
         timestamp: float | None = None,
     ) -> Detections:
-        """Update tracks state with new detections and return tracked objects.
-        Performs Kalman filter prediction, two-stage association (high then low
-        confidence), and initializes new tracks for unmatched detections.
+        """Associate `detections` via two-stage IoU matching and return a copy with `tracker_id` set.
 
-        Args:
-            detections: `Detections` whose boxes are `[x1, y1, x2, y2]`. A
-                detection without a confidence is treated as confidence `1.0`:
-                it bypasses the low-confidence stage, and if unmatched it can
-                spawn a new track regardless of `track_activation_threshold`.
-            frame: Ignored by ByteTrack. If provided (not `None`), a warning is
-                emitted.
-            timestamp: Absolute time of the current frame in seconds, or ``None``
-                for fixed-rate mode (``frame_step = 1.0`` per call).
-
-        Returns:
-            A copy of `detections`, in the same order, with `tracker_id` set on
-            each detection of a confirmed track and `None` on the others.
-
-        Raises:
-            TypeError: If `detections` is not a `Detections`.
-            ValueError: If a detection has no box, or a box contains NaN or inf.
-                The check runs before any tracker state is advanced, so a failed
-                call leaves the tracker unchanged.
-
-        Warns:
-            UserWarning: If ``frame`` is passed but ByteTrack does not perform
-                camera motion compensation (CMC), the frame is ignored.
+        Ignores `frame` (warns if passed).
         """
         detection_boxes, confidences = self._to_arrays(detections)
         self._warn_if_frame_unused(frame)
@@ -221,22 +153,6 @@ class ByteTrack(BaseTracker):
         similarity_matrix: np.ndarray,
         min_similarity_thresh: float,
     ) -> tuple[list[tuple[int, int]], list[int], list[int]]:
-        """Associate detections to tracks based on Similarity (IoU) using the Jonker-Volgenant algorithm approach with
-        no initialization instead of the Hungarian algorithm as mentioned in the SORT paper, but it solves the
-        assignment problem in an optimal way.
-
-        Args:
-            similarity_matrix: Similarity matrix between tracks (rows) and detections (columns).
-            min_similarity_thresh: Minimum similarity threshold for a valid match.
-
-        Returns:
-            matched: List of ``(tracker_idx, detection_idx)`` tuples for
-                associations that meet the similarity threshold.
-            unmatched_tracks: Sorted list of track indices not matched to any
-                detection.
-            unmatched_detections: Sorted list of detection indices not matched
-                to any track.
-        """
         matched_indices = []
         n_tracks, n_detections = similarity_matrix.shape
         unmatched_tracks = set(range(n_tracks))
@@ -278,10 +194,7 @@ class ByteTrack(BaseTracker):
                 )
 
     def reset(self) -> None:
-        """Reset tracker state by clearing all tracks and resetting ID counter.
-
-        Call this method when switching to a new video or scene.
-        """
+        """Clear all tracks and reset ID allocation to 1."""
         self.tracks = []
         self._last_timestamp = None
         self._reset_id_allocator()

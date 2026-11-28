@@ -20,47 +20,9 @@ from pixelflow.tracker.utils.state_representations import (
 
 
 class SORT(BaseTracker):
-    """In SORT, object tracking begins with high-confidence detections fed into a Kalman filter framework assuming
-    uniform motion for state prediction across frames. Association occurs via IoU-based costs in the Hungarian
-    algorithm, enforcing a threshold to filter weak matches and initialize new identities. Tracks persist only with
-    consistent associations, terminating quickly to avoid erroneous propagation. This detection-driven approach
-    underscores the importance of upstream detector performance in achieving competitive multi-object tracking results.
-    Over time, SORT has become a cornerstone for evaluating motion-based improvements in the field.
+    """SORT single-stage Kalman + IoU multi-object tracker.
 
-    SORT's standout strength is its real-time capability, processing hundreds of frames
-    per second while maintaining accuracy comparable to more complex offline methods. It
-    performs well in controlled environments with reliable detections, minimizing
-    computational demands. However, without mechanisms for re-identification, it incurs
-    frequent identity switches during object reappearances post-occlusion. The linear
-    motion assumption limits effectiveness in non-linear paths, such as those in sports
-    or wildlife tracking. Ultimately, SORT's efficiency is offset by its sensitivity to
-    environmental complexities, necessitating hybrid extensions for broader
-    applicability.
-
-    Args:
-        lost_track_buffer: Non-negative `int` specifying number of 30 FPS frames
-            to buffer when a track is lost. `0` deletes a confirmed track on the
-            first missed frame. Increasing this value enhances occlusion
-            handling but may increase ID switching for similar objects.
-        frame_rate: `float` specifying video frame rate in frames per second.
-            Must be positive; `None` means 30. Used to scale the lost track buffer for consistent
-            tracking across different frame rates.
-        track_activation_threshold: `float` specifying minimum detection
-            confidence to create new tracks. Higher values reduce false
-            positives but may miss low-confidence objects.
-        minimum_consecutive_frames: `int` specifying number of consecutive
-            frames before a track is considered valid. Before reaching this
-            threshold, their detections get `tracker_id = None`.
-        minimum_iou_threshold: `float` specifying IoU threshold for associating
-            detections to existing tracks. Higher values require more overlap.
-        state_estimator_class: State estimator class to use for Kalman filter.
-            `XCYCSRStateEstimator` for center-based representation or
-            `XYXYStateEstimator` for corner-based representation.
-        iou: IoU similarity metric instance to use for data association.
-            Defaults to standard `IoU`. Can be replaced with any `BaseIoU`
-            subclass (e.g. GIoU, DIoU, CIoU) to change how bounding-box
-            similarity is computed during the association step.
-            ``None`` (the default) means ``IoU()``.
+    `lost_track_buffer` is in 30 FPS frames and scales with `frame_rate` (`None` means 30).
     """
 
     def __init__(
@@ -93,20 +55,6 @@ class SORT(BaseTracker):
     def _get_associated_indices(
         self, iou_matrix: np.ndarray, detection_boxes: np.ndarray
     ) -> tuple[list[tuple[int, int]], list[int], list[int]]:
-        """Associate detections to tracks based on IOU.
-
-        Args:
-            iou_matrix: IOU cost matrix.
-            detection_boxes: Detected bounding boxes in the form [x1, y1, x2, y2].
-
-        Returns:
-            matched: List of ``(track_index, detection_index)`` tuples for
-                associations that meet the IoU threshold.
-            unmatched_tracks: Sorted list of track indices not matched to any
-                detection.
-            unmatched_detections: Sorted list of detection indices not matched
-                to any track.
-        """
         matched_indices = []
         unmatched_tracklets = set(range(len(self.tracks)))
         unmatched_detections = set(range(len(detection_boxes)))
@@ -150,30 +98,9 @@ class SORT(BaseTracker):
         frame: np.ndarray | None = None,
         timestamp: float | None = None,
     ) -> Detections:
-        """Update tracker state with new detections and return tracked objects.
-        Performs Kalman filter prediction, IoU-based association, and initializes
-        new tracks for unmatched high-confidence detections.
+        """Associate `detections` via single-stage IoU matching and return a copy with `tracker_id` set.
 
-        Args:
-            detections: `Detections` whose boxes are `[x1, y1, x2, y2]`. A
-                detection without a confidence is treated as confidence `1.0`.
-            frame: Ignored by SORT. If provided (not `None`), a warning is emitted.
-            timestamp: Absolute time of the current frame in seconds, or ``None``
-                for fixed-rate mode (``frame_step = 1.0`` per call).
-
-        Returns:
-            A copy of `detections`, in the same order, with `tracker_id` set on
-            each detection of a confirmed track and `None` on the others.
-
-        Raises:
-            TypeError: If `detections` is not a `Detections`.
-            ValueError: If a detection has no box, or a box contains NaN or inf.
-                The check runs before any tracker state is advanced, so a failed
-                call leaves the tracker unchanged.
-
-        Warns:
-            UserWarning: If ``frame`` is passed but SORT does not perform
-                camera motion compensation (CMC), the frame is ignored.
+        Ignores `frame` (warns if passed).
         """
         detection_boxes, confidences = self._to_arrays(detections)
         self._warn_if_frame_unused(frame)
@@ -227,10 +154,7 @@ class SORT(BaseTracker):
         return self._result(detections, range(len(tracker_ids)), tracker_ids)
 
     def reset(self) -> None:
-        """Reset tracker state by clearing all tracks and resetting ID counter.
-
-        Call this method when switching to a new video or scene.
-        """
+        """Clear all tracks and reset ID allocation to 1."""
         self.tracks = []
         self._last_timestamp = None
         self._reset_id_allocator()

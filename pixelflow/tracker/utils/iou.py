@@ -32,64 +32,10 @@ def box_iou_batch(boxes_1: np.ndarray, boxes_2: np.ndarray) -> np.ndarray:
 
 
 class BaseIoU(ABC):
-    """Abstract base for IoU similarity metrics used in tracker association.
-
-    Subclasses implement a specific Intersection over Union variant
-    (e.g. standard IoU, GIoU, DIoU, CIoU, BIoU) that computes a pairwise
-    similarity matrix between two sets of bounding boxes.
-
-    The resulting matrix is used as a cost/similarity signal in the
-    Hungarian algorithm during the data association step.
-
-    Examples:
-        Subclass BaseIoU to create a custom metric::
-
-            class MyIoU(BaseIoU):
-                def _compute(
-                    self, boxes_1: np.ndarray, boxes_2: np.ndarray
-                ) -> np.ndarray:
-                    return np.ones((len(boxes_1), len(boxes_2)))
-
-            metric = MyIoU()
-            matrix = metric.compute(np.array([[0, 0, 10, 10]]), np.array([[5, 5, 15, 15]]))
-
-    Note:
-        Subclasses must override :meth:`_compute`, **not** :meth:`compute`.
-        Overriding ``compute`` directly bypasses the empty-input guard which
-        returns a zero matrix when either input has zero rows.
-    """
+    """Abstract pairwise box similarity metric; subclasses override `_compute`."""
 
     def compute(self, boxes_1: np.ndarray, boxes_2: np.ndarray) -> np.ndarray:
-        """Compute pairwise similarity between two sets of bounding boxes.
-
-        Handles the empty-input edge case (returns a correctly-shaped zero
-        matrix) and delegates to subclass `_compute` method for the actual math.
-
-        Args:
-            boxes_1: ``(N, 4)`` array of boxes in ``[x1, y1, x2, y2]`` format.
-            boxes_2: ``(M, 4)`` array of boxes in ``[x1, y1, x2, y2]`` format.
-
-        Returns:
-            ``(N, M)`` similarity matrix where entry ``(i, j)`` is the
-            similarity between ``boxes_1[i]`` and ``boxes_2[j]``.
-
-        Note:
-            Input boxes are expected to be well-formed (``x1 <= x2`` and
-            ``y1 <= y2``). Shape and ordering are not validated, and malformed
-            input is still only partially defended. Box extents are clamped at
-            zero when computing area, which affects :class:`GIoU` alone: it no
-            longer returns a score above ``0`` for a malformed box, where it
-            previously ran far outside its documented ``[-1, 1]`` range.
-            :class:`IoU` and :class:`BIoU` are unaffected because they do not
-            use this helper; :class:`DIoU` and :class:`CIoU` are unaffected
-            because a malformed axis already forces the intersection to zero,
-            and both remain unbounded below on such input -- the enclosing box
-            is built from ``min``/``max`` of the corners, so an inverted box
-            makes it stop enclosing the pair and the distance normaliser
-            collapses. A malformed box may also still rank above a well-formed
-            but distant pair. Callers should reject malformed boxes rather than
-            rely on any of this.
-        """
+        """Compute `(N, M)` pairwise similarity for finite XYXY boxes, returning zeros if either input is empty."""
         if not np.isfinite(boxes_1).all():
             raise ValueError("boxes_1 contains non-finite values (NaN or inf)")
         if not np.isfinite(boxes_2).all():
@@ -100,55 +46,15 @@ class BaseIoU(ABC):
 
     @abstractmethod
     def _compute(self, boxes_1: np.ndarray, boxes_2: np.ndarray) -> np.ndarray:
-        """Subclass hook — compute similarity for non-empty inputs.
-
-        Args:
-            boxes_1: ``(N, 4)`` array of boxes in ``[x1, y1, x2, y2]`` format.
-                Guaranteed ``N > 0``.
-            boxes_2: ``(M, 4)`` array of boxes in ``[x1, y1, x2, y2]`` format.
-                Guaranteed ``M > 0``.
-
-        Returns:
-            ``(N, M)`` similarity matrix.
-        """
+        pass
 
     def normalize_for_fusion(self, similarity_matrix: np.ndarray) -> np.ndarray:
-        """Normalize similarity values for score fusion in BoT-SORT association.
-
-        By default returns the matrix unchanged. Signed variants (GIoU, DIoU,
-        CIoU) override this to shift their scores into ``[0, 1]`` via
-        ``(matrix + 1) / 2`` (clamped) so that scores are monotonically mapped
-        within ``[-1, 1]`` and saturated to ``0`` below ``-1``. For well-formed
-        boxes the clamp is a no-op for GIoU and DIoU (floor exactly ``-1``) and
-        active for CIoU, whose aspect-ratio penalty can push raw scores below
-        ``-1``. On malformed boxes the clamp is load-bearing for DIoU and CIoU
-        too; see :meth:`BaseIoU.compute`.
-
-        Args:
-            similarity_matrix: ``(N, M)`` similarity matrix from :meth:`compute`.
-
-        Returns:
-            ``(N, M)`` matrix suitable for element-wise multiplication with
-            detection confidence scores.
-        """
+        """Map similarity values into `[0, 1]` for BoT-SORT score fusion (identity by default)."""
         return similarity_matrix
 
 
 class IoU(BaseIoU):
-    """Standard Intersection over Union.
-
-    Computes the ratio of the intersection area to the union area for
-    every pair of boxes. Values range from 0 (no overlap) to 1 (perfect
-    overlap). This is the classic metric used in SORT.
-
-    Examples:
-        >>> import numpy as np
-        >>> metric = IoU()
-        >>> boxes_a = np.array([[0.0, 0.0, 10.0, 10.0]])
-        >>> boxes_b = np.array([[5.0, 5.0, 15.0, 15.0]])
-        >>> metric.compute(boxes_a, boxes_b)
-        array([[0.14285715]], dtype=float32)
-    """
+    """Standard Intersection over Union in `[0, 1]`."""
 
     def _compute(self, boxes_1: np.ndarray, boxes_2: np.ndarray) -> np.ndarray:
 
@@ -156,47 +62,9 @@ class IoU(BaseIoU):
 
 
 class BIoU(BaseIoU):
-    """Buffered Intersection over Union.
-
-    Computes IoU after expanding each box by a configurable relative margin
-    around its center:
-
-    - ``x1' = x1 - r * w``
-    - ``y1' = y1 - r * h``
-    - ``x2' = x2 + r * w``
-    - ``y2' = y2 + r * h``
-
-    where ``w = x2 - x1``, ``h = y2 - y1``, and ``r`` is ``buffer_ratio``.
-
-    In practice, this makes association more tolerant to small localization
-    gaps while preserving familiar IoU behavior. Setting
-    ``buffer_ratio=0`` recovers standard IoU exactly.
-
-    Reference: https://arxiv.org/pdf/2211.14317
-
-    Examples:
-        Buffer expands boxes before computing IoU — useful when detections
-        are slightly outside the track's predicted region::
-
-            >>> import numpy as np
-            >>> metric = BIoU(buffer_ratio=0.1)
-            >>> boxes_a = np.array([[0.0, 0.0, 10.0, 10.0]])
-            >>> boxes_b = np.array([[11.0, 0.0, 21.0, 10.0]])
-            >>> float(metric.compute(boxes_a, boxes_b)[0, 0]) > 0
-            True
-    """
+    """Buffered IoU: expands each box by `buffer_ratio` of its width/height on each side before IoU."""
 
     def __init__(self, buffer_ratio: float = 0.1) -> None:
-        """Initialise BIoU with a configurable buffer ratio.
-
-        Args:
-            buffer_ratio: Non-negative relative margin to expand each box
-                before computing IoU. ``0`` recovers standard IoU exactly;
-                larger values tolerate wider localization gaps.
-
-        Raises:
-            ValueError: If ``buffer_ratio`` is negative.
-        """
         if buffer_ratio < 0:
             raise ValueError(f"buffer_ratio must be non-negative, got {buffer_ratio}")
         self.buffer_ratio = buffer_ratio
@@ -230,16 +98,6 @@ class BIoU(BaseIoU):
 def _compute_iou_and_enclosing(
     boxes_1: np.ndarray, boxes_2: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Shared geometry used by GIoU, DIoU, CIoU and other variants.
-
-    Args:
-        boxes_1: ``(N, 4)`` array in ``[x1, y1, x2, y2]`` format.
-        boxes_2: ``(M, 4)`` array in ``[x1, y1, x2, y2]`` format.
-
-    Returns:
-        Tuple of ``(iou, intersection, union, enclosing_area, enclosing_diagonal_sq)``
-        each with shape ``(N, M)``.
-    """
     # Intersection
     inter_x1 = np.maximum(boxes_1[:, np.newaxis, 0], boxes_2[np.newaxis, :, 0])
     inter_y1 = np.maximum(boxes_1[:, np.newaxis, 1], boxes_2[np.newaxis, :, 1])
@@ -284,51 +142,11 @@ def _compute_iou_and_enclosing(
 
 
 def _shift_signed_to_unit_range(similarity_matrix: np.ndarray) -> np.ndarray:
-    """Map a signed similarity matrix into ``[0, 1]`` for score fusion.
-
-    Shifts ``[-1, 1]`` to ``[0, 1]`` via ``(matrix + 1) / 2`` and clamps the
-    result. For well-formed boxes GIoU and DIoU bottom out at exactly ``-1``, so
-    the clamp is a no-op for them. CIoU subtracts a nonnegative aspect-ratio
-    penalty from DIoU, so it can fall below ``-1`` (its infimum over well-formed
-    input is around ``-1.5``); without the clamp, those pairs would produce
-    **negative** fused similarities, breaking the ``[0, 1]`` contract relied on
-    by BoT-SORT score fusion. Malformed boxes break these floors for DIoU and
-    CIoU as well, so the clamp is load-bearing on that path; see
-    :meth:`BaseIoU.compute`.
-
-    Args:
-        similarity_matrix: ``(N, M)`` signed similarity matrix.
-
-    Returns:
-        ``(N, M)`` matrix in ``[0, 1]``.
-    """
     return np.clip((similarity_matrix + 1.0) / 2.0, 0.0, 1.0)
 
 
 class GIoU(BaseIoU):
-    """Generalized Intersection over Union (Rezatofighi et al., 2019).
-
-    Extends standard IoU by penalizing the empty area within the smallest
-    enclosing box that is not covered by either box. This provides a
-    meaningful gradient even when the two boxes do not overlap.
-
-    ``GIoU = IoU - |C \\ (A U B)| / |C|``
-
-    Values are in ``[-1, 1]``: near -1 for far-apart boxes, 1 for perfect overlap.
-
-    Reference: https://arxiv.org/abs/1902.09630
-
-    Examples:
-        GIoU is negative for non-overlapping boxes, providing gradient signal
-        unavailable from standard IoU::
-
-            >>> import numpy as np
-            >>> metric = GIoU()
-            >>> boxes_a = np.array([[0.0, 0.0, 1.0, 1.0]])
-            >>> boxes_b = np.array([[5.0, 5.0, 6.0, 6.0]])
-            >>> float(metric.compute(boxes_a, boxes_b)[0, 0]) < 0
-            True
-    """
+    """Generalized IoU in `[-1, 1]`, penalizing uncovered area inside the enclosing box."""
 
     def _compute(self, boxes_1: np.ndarray, boxes_2: np.ndarray) -> np.ndarray:
         iou, _, union, enclosing_area, _ = _compute_iou_and_enclosing(boxes_1, boxes_2)
@@ -343,40 +161,12 @@ class GIoU(BaseIoU):
         return iou - penalty
 
     def normalize_for_fusion(self, similarity_matrix: np.ndarray) -> np.ndarray:
-        """Shift ``[-1, 1]`` GIoU scores into ``[0, 1]`` for BoT-SORT fusion."""
+        """Shift `[-1, 1]` GIoU scores into `[0, 1]` for BoT-SORT fusion."""
         return _shift_signed_to_unit_range(similarity_matrix)
 
 
 class DIoU(BaseIoU):
-    """Distance Intersection over Union (Zheng et al., 2019).
-
-    Extends IoU by penalizing the normalized Euclidean distance between
-    bounding-box centers, using the diagonal length of the smallest
-    enclosing rectangle as the scale. This yields a smooth signal when
-    boxes overlap or are separated and aligns with how many detectors
-    localize objects (center-based error).
-
-    ``DIoU = IoU - d^2 / (c^2 + epsilon)``
-
-    where `d` is the center-to-center distance, `c` is the enclosing
-    diagonal, and ``\\epsilon`` avoids division by zero (same convention as
-    :func:`torchvision.ops.distance_box_iou`).
-
-    Because the penalty is nonnegative, ``DIoU ≤ IoU`` for every pair.
-    Values typically lie in ``[-1, 1]`` for well-formed boxes.
-
-    Reference: https://arxiv.org/abs/1911.08287
-
-    Examples:
-        DIoU penalizes center distance, so concentric boxes score 1.0::
-
-            >>> import numpy as np
-            >>> metric = DIoU()
-            >>> boxes_a = np.array([[0.0, 0.0, 4.0, 4.0]])
-            >>> boxes_b = np.array([[1.0, 1.0, 3.0, 3.0]])
-            >>> float(metric.compute(boxes_a, boxes_b)[0, 0]) <= 1.0
-            True
-    """
+    """Distance IoU in `[-1, 1]`, penalizing normalized center-to-center distance."""
 
     _EPS = 1e-7
 
@@ -396,44 +186,12 @@ class DIoU(BaseIoU):
         return iou - center_dist_sq / denom
 
     def normalize_for_fusion(self, similarity_matrix: np.ndarray) -> np.ndarray:
-        """Shift ``[-1, 1]`` DIoU scores into ``[0, 1]`` for BoT-SORT fusion."""
+        """Shift `[-1, 1]` DIoU scores into `[0, 1]` for BoT-SORT fusion."""
         return _shift_signed_to_unit_range(similarity_matrix)
 
 
 class CIoU(BaseIoU):
-    """Complete Intersection over Union (Zheng et al., 2019).
-
-    Builds on **DIoU** by adding a penalty for mismatched aspect ratio between
-    boxes (via a term ``v`` on the difference of box arctan aspect ratios).
-    The trade-off is weighted by ``\\alpha`` that depends on IoU and ``v``,
-    matching :func:`torchvision.ops.complete_box_iou`.
-
-    ``CIoU = DIoU - alpha * v``, with
-    ``alpha = v / (1 - IoU + v + epsilon)``.
-
-    So **CIoU ≤ DIoU ≤ IoU** when widths and heights are positive. Raw scores
-    match :func:`torchvision.ops.complete_box_iou` exactly, with an upper bound
-    of ``1``; for well-formed boxes GIoU and DIoU bottom out at ``-1`` while the
-    aspect-ratio penalty can drive CIoU below it (down to roughly ``-1.5``).
-    Malformed boxes break the DIoU and CIoU floors as well; see
-    :meth:`BaseIoU.compute`. See :meth:`normalize_for_fusion`, which clamps
-    after shifting into ``[0, 1]``.
-
-    Reference: https://arxiv.org/abs/1911.08287
-
-    Examples:
-        CIoU adds an aspect-ratio penalty to DIoU, so CIoU <= DIoU::
-
-            >>> import numpy as np
-            >>> metric_d = DIoU()
-            >>> metric_c = CIoU()
-            >>> boxes_a = np.array([[0.0, 0.0, 10.0, 5.0]])
-            >>> boxes_b = np.array([[8.0, 3.0, 15.0, 8.0]])
-            >>> lhs = float(metric_c.compute(boxes_a, boxes_b)[0, 0])
-            >>> rhs = float(metric_d.compute(boxes_a, boxes_b)[0, 0]) + 1e-6
-            >>> lhs <= rhs
-            True
-    """
+    """Complete IoU: DIoU minus an aspect-ratio penalty (can dip below `-1`; clamped in `normalize_for_fusion`)."""
 
     _EPS = 1e-7
 
@@ -470,11 +228,7 @@ class CIoU(BaseIoU):
         return diou - alpha * v
 
     def normalize_for_fusion(self, similarity_matrix: np.ndarray) -> np.ndarray:
-        """Shift and clamp CIoU scores into ``[0, 1]`` for BoT-SORT fusion.
-
-        CIoU can fall below ``-1`` (see class docstring), so the clamp inside :func:`_shift_signed_to_unit_range` is
-        non-trivial here.
-        """
+        """Shift and clamp CIoU scores into `[0, 1]` for BoT-SORT fusion."""
         return _shift_signed_to_unit_range(similarity_matrix)
 
 
@@ -488,24 +242,7 @@ _VARIANTS: dict[str, type[BaseIoU]] = {
 
 
 def variant_from_name(name: str) -> BaseIoU:
-    """Resolve a variant name (case-insensitive) to a default-constructed instance.
-
-    Args:
-        name: One of ``iou``, ``giou``, ``diou``, ``ciou``, ``biou``
-            (case-insensitive).
-
-    Returns:
-        A default-constructed instance of the matching :class:`BaseIoU` subclass.
-
-    Raises:
-        ValueError: If ``name`` does not match any known variant.
-
-    Examples:
-        >>> isinstance(variant_from_name("giou"), GIoU)
-        True
-        >>> isinstance(variant_from_name("BIOU"), BIoU)
-        True
-    """
+    """Resolve a case-insensitive IoU variant name (`iou`, `giou`, `diou`, `ciou`, `biou`) to an instance."""
     try:
         return _VARIANTS[name.lower()]()
     except KeyError as exc:

@@ -18,74 +18,9 @@ from pixelflow.tracker.utils.state_representations import BaseStateEstimator, XC
 
 
 class CBIoU(BoTSORT):
-    """Cascaded-Buffered IoU (C-BIoU) tracker.
+    """Cascaded-Buffered IoU (C-BIoU) tracker using two buffered-IoU stages (`buffer_ratio_first`, `buffer_ratio_second`).
 
-    Implements the matching strategy from Yang et al., *Hard To Track Objects with
-    Irregular Motions and Similar Appearances? Make It Easier by Buffering the
-    Matching Space*, WACV 2023
-    ([paper](https://openaccess.thecvf.com/content/WACV2023/papers/Yang_Hard_To_Track_Objects_With_Irregular_Motions_and_Similar_Appearances_WACV_2023_paper.pdf)).
-
-    The paper proposes **Buffered IoU (BIoU)** — expanding boxes by a proportional
-    margin before computing overlap — and **cascaded matching** with a small buffer
-    scale ``b1`` followed by a larger scale ``b2`` (typically ``b1 < b2``).
-
-    Each association step uses its own ``buffer_ratio``:
-
-    * ``buffer_ratio_first`` — first pass (high-confidence detections vs tracks;
-      paper: small ``b1``).
-    * ``buffer_ratio_second`` — second pass (remaining *confirmed* tracks vs
-      low-confidence detections; paper: large ``b2``).
-
-    The ByteTrack-style unconfirmed-track step (leftover high-confidence
-    detections vs tentative tracks) reuses **b1** (``iou_first``).
-
-    Camera motion compensation is not used (detection-only / MOT-file workflows).
-
-    Args:
-        lost_track_buffer: Time buffer (in frames at 30 FPS) for keeping lost
-            tracks alive before deletion. Scaled by ``frame_rate``.
-        frame_rate: Video frame rate used to scale the lost track buffer (``None`` means 30).
-        track_activation_threshold: Minimum detection confidence to spawn a
-            new track.
-        minimum_consecutive_frames: Number of successful updates required
-            before assigning a stable track ID.
-        minimum_iou_threshold_first_assoc: Minimum fused similarity for the
-            first association step.
-        minimum_iou_threshold_second_assoc: Minimum fused similarity for the
-            second association step.
-        minimum_iou_threshold_unconfirmed_assoc: Minimum fused similarity for
-            the unconfirmed association step.
-        high_conf_det_threshold: Confidence threshold splitting high / low
-            detections.
-        instant_first_frame_activation: If ``True``, first-frame tracks receive
-            a real ID immediately.
-        state_estimator_class: Kalman state representation for tracklets.
-        buffer_ratio_first: Buffer scale ``b1`` for the first BIoU pass. It is suggested to
-            be **less than** ``buffer_ratio_second`` (``b1 < b2``) per the paper.
-        buffer_ratio_second: Buffer scale ``b2`` for the second BIoU pass. It is suggested to
-            be **greater than** ``buffer_ratio_first``.
-
-    Raises:
-        ValueError: If ``lost_track_buffer`` is negative or ``frame_rate`` is not a
-            finite positive value (inherited from ``BoTSORT``).
-        ValueError: If ``buffer_ratio_first`` or ``buffer_ratio_second`` is negative.
-
-    Note:
-        Low-confidence detections (confidence in ``(0.1, high_conf_det_threshold)``)
-        that are not associated in Step 2 get ``tracker_id = None``, as in ``BoTSORT``.
-        Tracks that already hold a real ``tracker_id`` (for example, instant-activated
-        tracks) remain confirmed on a miss even before ``minimum_consecutive_frames`` is
-        reached.
-
-    Example:
-        Run C-BIoU on a batch of detections::
-
-            import numpy as np
-            import pixelflow as pf
-
-            tracker = pf.tracker.CBIoU()
-            detections = pf.from_arrays(np.array([[0.0, 0.0, 100.0, 100.0]]), np.array([0.9]))
-            result = tracker.update(detections)
+    Does not use camera motion compensation; detections with confidence `<= 0.1` are ignored.
     """
 
     def __init__(
@@ -128,21 +63,6 @@ class CBIoU(BoTSORT):
         iou: BIoU,
         tracklet_boxes_by_id: dict[int, np.ndarray],
     ) -> np.ndarray:
-        """Compute buffered-IoU similarity between tracklet states and boxes.
-
-        Args:
-            tracklets: Tracklets forming the rows of the returned matrix.
-            boxes: Detection boxes in ``xyxy`` format forming the columns.
-            iou: The buffered-IoU metric (distinct buffer per association stage).
-            tracklet_boxes_by_id: Mapping from ``id(track)`` to the track's
-                predicted state bbox, computed once per ``update()`` and reused
-                across association stages to avoid recomputing ``get_state_bbox``.
-
-        Raises:
-            KeyError: If a tracklet passed in is absent from ``tracklet_boxes_by_id``
-                — an internal-invariant violation, since the map is built from
-                ``self.tracks`` and every tracklet here is drawn from it.
-        """
         if len(tracklets) == 0:
             track_boxes = np.empty((0, 4))
         else:
@@ -157,14 +77,6 @@ class CBIoU(BoTSORT):
         return iou.compute(track_boxes, boxes)
 
     def _warn_if_cmc_matrix_unused(self, cmc_transform: np.ndarray | None) -> None:
-        """Emit a UserWarning when a camera-motion transform is passed to C-BIoU.
-
-        C-BIoU never performs camera motion compensation, so an ``cmc_transform`` given to
-        :meth:`update` is ignored. Sibling of ``BaseTracker._warn_if_frame_unused``.
-
-        Args:
-            cmc_transform: Value passed to ``update(cmc_transform=...)``.
-        """
         if cmc_transform is not None:
             warnings.warn(
                 f"{type(self).__name__}.update() received an cmc_transform argument but does not use it.",
@@ -180,33 +92,9 @@ class CBIoU(BoTSORT):
         *,
         cmc_transform: np.ndarray | None = None,
     ) -> Detections:
-        """Update the C-BIoU tracker with detections from the current frame.
+        """Associate `detections` via cascaded BIoU matching and return a copy with `tracker_id` set.
 
-        Runs the association pipeline with a distinct BIoU instance per step
-        (cascaded buffers per Yang et al., WACV 2023). Does not use frames or CMC.
-
-        Args:
-            detections: `Detections` for the current frame; each needs a box.
-            frame: Unused. Emits a ``UserWarning`` if provided.
-            timestamp: Absolute time of the current frame in seconds, or ``None``
-                for fixed-rate mode (``frame_step = 1.0`` per call).
-            cmc_transform: Unused. Emits a ``UserWarning`` if provided. Accepted only so
-                the signature stays compatible with
-                :meth:`BoTSORT.update`.
-
-        Returns:
-            A copy of `detections`, in the same order, with `tracker_id` set on
-            each detection of a confirmed track and `None` on the others.
-
-        Raises:
-            TypeError: If `detections` is not a `Detections`.
-            ValueError: If a detection has no box. The check runs
-                before any tracker state is advanced, so a failed call leaves the
-                tracker unchanged.
-
-        Warns:
-            UserWarning: If ``frame`` or ``cmc_transform`` is passed; C-BIoU does not
-                perform camera motion compensation (CMC), so both are ignored.
+        Ignores `frame` and `cmc_transform` (warns if either is passed).
         """
         detection_boxes, confidences = self._to_arrays(detections)
         timing = self._predict_timing(timestamp)

@@ -1,15 +1,4 @@
-"""Multi-object trackers: give each object the same ``tracker_id`` from frame to frame.
-
-``SORT``, ``ByteTrack``, ``OCSORT``, ``BoTSORT`` and ``CBIoU`` are ported from
-roboflow/trackers (Apache-2.0); see ``pixelflow/tracker/UPSTREAM.md`` for the commit
-and what changed.
-
-Example:
-    >>> import pixelflow as pf
-    >>> tracker = pf.tracker.ByteTrack()
-    >>> for detections in per_frame_detections:  # doctest: +SKIP
-    ...     detections = tracker.update(detections)
-"""
+"""Multi-object trackers (SORT, ByteTrack, OC-SORT, BoT-SORT, C-BIoU); lazy-loaded via `pf.tracker`."""
 
 from pixelflow.tracker.base import BaseTracker
 from pixelflow.tracker.botsort.tracker import BoTSORT

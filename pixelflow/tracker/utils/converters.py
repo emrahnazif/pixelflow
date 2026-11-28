@@ -9,16 +9,7 @@ import numpy as np
 
 
 def xyxy_to_xywh(xyxy: np.ndarray) -> np.ndarray:
-    """Convert bounding boxes from corner to center-width-height format.
-
-    Args:
-        xyxy: Bounding boxes `[x_min, y_min, x_max, y_max]` with shape `(4,)`
-            for a single box or `(N, 4)` for multiple boxes.
-
-    Returns:
-        Bounding boxes `[x_center, y_center, width, height]` with same shape
-            as input.
-    """
+    """Convert `(4,)` or `(N, 4)` `[x1, y1, x2, y2]` boxes to `[xc, yc, w, h]`."""
     if xyxy.ndim == 1:
         x1, y1, x2, y2 = xyxy.astype(np.float64)
         w = x2 - x1
@@ -36,15 +27,7 @@ def xyxy_to_xywh(xyxy: np.ndarray) -> np.ndarray:
 
 
 def xywh_to_xyxy(xywh: np.ndarray) -> np.ndarray:
-    """Convert bounding boxes from center-width-height to corner format.
-
-    Args:
-        xywh: Bounding boxes `[x_center, y_center, width, height]` with shape
-            `(4,)` for a single box or `(N, 4)` for multiple boxes.
-
-    Returns:
-        Bounding boxes `[x_min, y_min, x_max, y_max]` with same shape as input.
-    """
+    """Convert `(4,)` or `(N, 4)` `[xc, yc, w, h]` boxes to `[x1, y1, x2, y2]`."""
     if xywh.ndim == 1:
         single_xc, single_yc, single_w, single_h = xywh.astype(np.float64)
         single_hw, single_hh = single_w * 0.5, single_h * 0.5
@@ -73,32 +56,7 @@ def xywh_to_xyxy(xywh: np.ndarray) -> np.ndarray:
 
 
 def xyxy_to_xcycsr(xyxy: np.ndarray) -> np.ndarray:
-    """Convert bounding boxes from corner to center-scale-ratio format.
-
-    Args:
-        xyxy: Bounding boxes `[x_min, y_min, x_max, y_max]` with shape `(4,)`
-            for a single box or `(N, 4)` for multiple boxes.
-
-    Returns:
-        Bounding boxes `[x_center, y_center, scale, aspect_ratio]` with same
-            shape as input, where `scale` is area (`width * height`) and
-            `aspect_ratio` is `width / height`.
-
-    Examples:
-        >>> import numpy as np
-        >>> from pixelflow.tracker.utils.converters import xyxy_to_xcycsr
-        >>>
-        >>> boxes = np.array([
-        ...     [0,   0, 10, 10],
-        ...     [0,   0, 20, 10],
-        ...     [0,   0, 10, 20],
-        ... ])
-        >>>
-        >>> xyxy_to_xcycsr(boxes)
-        array([[  5.        ,   5.        , 100.        ,   0.9999999 ],
-               [ 10.        ,   5.        , 200.        ,   1.9999998 ],
-               [  5.        ,  10.        , 200.        ,   0.49999998]])
-    """
+    """Convert `(4,)` or `(N, 4)` `[x1, y1, x2, y2]` boxes to `[xc, yc, area, width/height]`."""
     if xyxy.ndim == 1:
         w = xyxy[2] - xyxy[0]
         h = xyxy[3] - xyxy[1]
@@ -123,50 +81,9 @@ def xyxy_to_xcycsr(xyxy: np.ndarray) -> np.ndarray:
 
 
 def xcycsr_to_xyxy(xcycsr: np.ndarray) -> np.ndarray:
-    """Convert bounding boxes from center-scale-ratio to corner format.
+    """Convert `(4,)` or `(N, 4)` `[xc, yc, area, aspect_ratio]` boxes to `[x1, y1, x2, y2]`.
 
-    Args:
-        xcycsr: Bounding boxes `[x_center, y_center, scale, aspect_ratio]` with
-            shape `(4,)` for a single box or `(N, 4)` for multiple boxes,
-            where `scale` is area and `aspect_ratio` is `width / height`.
-
-    Returns:
-        Bounding boxes `[x_min, y_min, x_max, y_max]` with same shape as input.
-        Decoding is always performed in floating point: integer input is promoted
-        (``int32``/``int64`` decode to ``float64``), and float input keeps its own
-        precision (``float32`` decodes to ``float32``).
-
-    Note:
-        When ``scale`` or ``aspect_ratio`` is zero, ``w`` collapses to ``0.0``
-        and the box degenerates to a point at ``(x_center, y_center)`` — all four
-        coordinates equal the center. No ``NaN`` or ``Inf`` is produced.
-
-        When the product ``scale * aspect_ratio`` underflows to exactly ``0.0``
-        due to subnormal float arithmetic (e.g. both values near ``1e-200``), the
-        zero-guard fires and returns ``h=0.0`` even though the mathematically
-        correct value may be non-zero.
-
-        Negative ``scale`` yields ``NaN`` entries because ``sqrt`` of a negative
-        value is undefined.
-
-    Examples:
-        >>> import numpy as np
-        >>> from pixelflow.tracker.utils.converters import xcycsr_to_xyxy
-        >>>
-        >>> boxes = np.array([
-        ...     [  5.,   5., 100., 1.],
-        ...     [ 10.,   5., 200., 2.],
-        ...     [  5.,  10., 200., 0.5],
-        ... ])
-        >>>
-        >>> xcycsr_to_xyxy(boxes)
-        array([[ 0.,  0., 10., 10.],
-               [ 0.,  0., 20., 10.],
-               [ 0.,  0., 10., 20.]])
-        >>>
-        >>> # degenerate: zero scale collapses to a point box
-        >>> xcycsr_to_xyxy(np.array([10., 20., 0., 1.]))
-        array([10., 20., 10., 20.])
+    Zero scale or aspect ratio collapses to a point at `(xc, yc)`; integer inputs promote to `float64`.
     """
     # Promote before arithmetic so integer products cannot overflow or truncate.
     if np.issubdtype(xcycsr.dtype, np.integer):

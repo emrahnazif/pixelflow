@@ -20,28 +20,6 @@ def _get_alive_tracklets(
     maximum_frames_without_update: int,
     maximum_time_without_update: float | None = None,
 ) -> list[T_SORTTracklet]:
-    """Remove dead or immature lost tracklets and return alive trackers that are within the time/frame budget AND
-    (mature OR just updated).
-
-    Note:
-        SORT uses total `number_of_successful_updates` (cumulative) for maturity,
-        unlike ByteTrack which uses `number_of_successful_consecutive_updates`.
-        This means a briefly-lost-and-recovered track retains its maturity in SORT
-        but resets to immature in ByteTrack.
-
-    Args:
-        tracklets: List of SORTTracklet objects.
-        minimum_consecutive_frames: Number of consecutive frames an object must
-            be tracked before it is considered a valid track.
-        maximum_frames_without_update: Frame-count budget (used when
-            ``maximum_time_without_update`` is ``None``).
-        maximum_time_without_update: Seconds budget. When provided, this
-            criterion is used **instead of** the frame-count budget, enabling
-            correct pruning under variable frame rates.
-
-    Returns:
-        List of alive tracklets.
-    """
     alive_tracklets = []
     for tracklet in tracklets:
         is_mature = tracklet.number_of_successful_updates >= minimum_consecutive_frames

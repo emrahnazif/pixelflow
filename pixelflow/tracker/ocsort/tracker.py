@@ -24,65 +24,9 @@ from pixelflow.tracker.utils.state_representations import (
 
 
 class OCSORT(BaseTracker):
-    """OC-SORT enhances traditional SORT by shifting to an observation-centric paradigm, using detections to correct
-    Kalman filter errors accumulated during occlusions. It introduces Observation-Centric Re-Update to generate virtual
-    trajectories for parameter refinement upon track reactivation. Association incorporates Observation-Centric
-    Momentum, blending IoU with direction consistency from historical observations. Short-term recoveries are aided by
-    heuristics linking unmatched tracks to prior detections. This rethinking prioritizes real measurements over
-    estimations, making OC-SORT particularly adept at handling real-world tracking challenges.
+    """OC-SORT observation-centric tracker (direction consistency, last-observation recovery, ORU, optional CMC).
 
-    OC-SORT's primary strength is its robustness to non-linear motions and occlusions,
-    outperforming baselines on datasets with erratic movements like DanceTrack. It
-    maintains extreme efficiency, processing over 700 frames per second on CPUs for
-    scalable deployments. The tracker excels in crowded scenes, reducing identity
-    switches through momentum-based associations. However, lacking appearance features,
-    it can confuse similar objects in overlapping paths. Its linear motion core still
-    imposes limits in extreme velocity variations, requiring careful parameter
-    selection.
-
-    Args:
-        lost_track_buffer: Non-negative `int` specifying number of 30 FPS frames
-            to buffer when a track is lost. `0` deletes a confirmed track on the
-            first missed frame. Increasing this value enhances occlusion
-            handling but may increase ID switching for similar objects.
-        frame_rate: `float` specifying video frame rate in frames per second.
-            Must be positive; `None` means 30. Used to scale the lost track buffer for consistent
-            tracking across different frame rates.
-        minimum_consecutive_frames: `int` specifying number of consecutive
-            frames before a track is considered valid. Before reaching this
-            threshold, their detections get `tracker_id = None`.
-        minimum_iou_threshold: `float` specifying IoU threshold for associating
-            detections to existing tracks. Higher values require more overlap.
-        direction_consistency_weight: `float` specifying weight for direction
-            consistency in the association cost. Higher values prioritize angle
-            alignment between motion and association direction.
-        high_conf_det_threshold: `float` specifying threshold for high confidence
-            detections. Lower confidence detections are excluded from association
-            and from spawning new tracks, but are still returned with
-            `tracker_id = None`.
-        delta_t: `int` specifying number of past frames to use for velocity
-            estimation. Higher values provide more stable direction estimates
-            during occlusion.
-        state_estimator_class: State estimator class to use for Kalman filter.
-            Defaults to `XCYCSRStateEstimator`. Can also use
-            `XYXYStateEstimator` for corner-based representation or
-            `XCYCWHStateEstimator` for center-width-height representation.
-            The OC-SORT noise tuning is specific to `XCYCSRStateEstimator`;
-            the other two only get its state-covariance and velocity
-            process-noise scaling.
-        iou: IoU similarity metric instance to use for data association.
-            Defaults to standard `IoU`. Can be replaced with any `BaseIoU`
-            subclass (e.g. GIoU, DIoU, CIoU) to change how bounding-box
-            similarity is computed during the association step.
-            ``None`` (the default) means ``IoU()``.
-        enable_cmc: `bool` specifying whether to compensate camera motion.
-            When `True`, pass the current video frame to `update(frame=...)`:
-            the estimated global motion is applied to every track's Kalman state
-            and stored observations before association. Defaults to `False`,
-            the original OC-SORT, which ignores frames.
-        cmc_method: CMC method string passed into `CMCConfig(method=...)`.
-            Supported values: "orb", "sift", "sparseOptFlow", "ecc". See CMCConfig.
-        cmc_downscale: Downscale factor used inside CMC for speed/robustness.
+    Only detections with confidence `>= high_conf_det_threshold` enter association; others return `tracker_id=None`.
     """
 
     def __init__(
@@ -129,27 +73,6 @@ class OCSORT(BaseTracker):
         iou_matrix: np.ndarray,
         direction_consistency_matrix: np.ndarray | None,
     ) -> tuple[list[tuple[int, int]], list[int], list[int]]:
-        """Associate detections to tracks based on IOU.
-
-        Args:
-            iou_matrix: IOU cost matrix.
-            direction_consistency_matrix: Direction of the tracklet consistency
-                cost matrix, or ``None`` when ``direction_consistency_weight`` is
-                0 (IoU-only association).
-
-        Returns:
-            matched: List of ``(track_index, detection_index)`` tuples for
-                associations that meet the IoU threshold.
-            unmatched_tracks: Sorted list of track indices not matched to any
-                detection.
-            unmatched_detections: Sorted list of detection indices not matched
-                to any track.
-
-        Raises:
-            ValueError: If ``direction_consistency_matrix`` is ``None`` while
-                ``direction_consistency_weight`` is nonzero — ``None`` is only a
-                valid input when the weight is 0.
-        """
         matched_indices = []
         n_tracks, n_detections = iou_matrix.shape
         unmatched_tracks = set(range(n_tracks))
@@ -182,11 +105,6 @@ class OCSORT(BaseTracker):
         return matched_indices, sorted(unmatched_tracks), sorted(unmatched_detections)
 
     def _spawn_new_tracklets(self, boxes: np.ndarray) -> None:
-        """Create new tracklets from bounding boxes.
-
-        Args:
-            boxes: Bounding boxes `(N, 4)` in xyxy format.
-        """
         for xyxy in boxes:
             self.tracks.append(
                 OCSORTTracklet(
@@ -202,39 +120,9 @@ class OCSORT(BaseTracker):
         frame: np.ndarray | None = None,
         timestamp: float | None = None,
     ) -> Detections:
-        """Update tracker state with new detections and return tracked objects.
-        Performs Kalman filter prediction, two-stage association using direction
-        consistency and last-observation recovery, and initializes new tracks
-        for unmatched high-confidence detections.
+        """Associate `detections` via OCM/OCR and return a copy with `tracker_id` populated.
 
-        Args:
-            detections: `Detections` whose boxes are `[x1, y1, x2, y2]`. A
-                detection without a confidence is treated as confidence `1.0`.
-            frame: Current video frame (RGB `np.ndarray`), used for camera
-                motion compensation when `enable_cmc=True`. Ignored otherwise;
-                if provided (not `None`) without CMC, a warning is emitted.
-                When ``frame=None`` and ``enable_cmc=True``, CMC is skipped for
-                that step, with a warning emitted once per tracker instance.
-            timestamp: Absolute time of the current frame in seconds, or ``None``
-                for fixed-rate mode (``frame_step = 1.0`` per call).
-
-        Returns:
-            A copy of `detections`, in the same order, with `tracker_id` set on
-            each detection of a confirmed track and `None` on the others,
-            including detections below `high_conf_det_threshold` (which are
-            never associated or used to spawn a track).
-
-        Raises:
-            TypeError: If `detections` is not a `Detections`.
-            ValueError: If a detection has no box. The check runs
-                before any tracker state is advanced, so a failed call leaves the
-                tracker unchanged.
-
-        Warns:
-            UserWarning: If ``frame`` is passed while camera motion compensation
-                (CMC) is disabled, the frame is ignored. Also emitted, once per
-                tracker instance, the first time CMC is enabled but
-                ``frame=None`` makes it skip a step.
+        Pass RGB `frame` when `enable_cmc=True` (warns if passed with `enable_cmc=False`).
         """
         detection_boxes_full, confidences_full = self._to_arrays(detections)
         if not self.enable_cmc or self.cmc is None:
@@ -371,10 +259,7 @@ class OCSORT(BaseTracker):
         return self._result(detections, out_det_indices, out_tracker_ids)
 
     def reset(self) -> None:
-        """Reset tracker state by clearing all tracks and resetting ID counter.
-
-        Call this method when switching to a new video or scene.
-        """
+        """Clear all tracks, CMC state, and reset ID allocation to 1."""
         self.tracks = []
         self.frame_count = 0
         self._last_timestamp = None
@@ -383,18 +268,6 @@ class OCSORT(BaseTracker):
             self.cmc.reset()
 
     def _compensate_camera_motion(self, frame: np.ndarray | None, detection_boxes: np.ndarray) -> bool:
-        """Estimate camera motion for ``frame`` and warp every track into its coordinates.
-
-        Args:
-            frame: Current video frame, or ``None`` to skip compensation.
-            detection_boxes: High-confidence detection boxes, masked out of the
-                background by feature-based CMC methods.
-
-        Returns:
-            ``True`` if CMC was applied, i.e. the track states were warped (which
-                invalidates boxes decoded before the warp); ``False`` if CMC is
-                disabled, no frame was given, or the estimate is the identity.
-        """
         if not self.enable_cmc or self.cmc is None:
             return False
         if frame is None:
@@ -419,11 +292,6 @@ class OCSORT(BaseTracker):
         return True
 
     def _prune_expired_tracklets(self, timing: PredictTiming) -> list[OCSORTTracklet]:
-        """Remove tracklets that have been lost for too long.
-
-        Returns:
-            List of tracklets still within the frame or seconds budget.
-        """
         seconds_budget = self._lost_track_time_budget(timing, self.maximum_time_without_update)
         if seconds_budget is not None:
             return [
@@ -440,7 +308,6 @@ class OCSORT(BaseTracker):
         ]
 
     def _compute_direction_consistency_matrix(self, detection_boxes: np.ndarray, confidences: np.ndarray) -> np.ndarray:
-        """Compute the direction consistency matrix for association, including confidence scaling."""
         tracklet_velocities = np.array(
             [t.velocity if t.velocity is not None else np.array([0.0, 0.0]) for t in self.tracks]
         )

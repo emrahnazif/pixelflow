@@ -28,144 +28,7 @@ CMCTMethod = CMCMethod  # back-compat alias; use CMCMethod. Removed in v3.0.
 
 @dataclass
 class CMCConfig:
-    """
-    Configuration for camera motion compensation (CMC).
-
-    The CMC module estimates a global 2D affine transform `H` (2x3) between consecutive
-    frames. This transform is then applied to predicted track states before data
-    association.
-
-    Attributes:
-        method:
-            Camera motion estimation method.
-
-            - "orb": Feature matching using
-              FAST keypoints + ORB descriptors + BFMatcher (Hamming),
-              followed by robust affine estimation (RANSAC).
-              Optionally masks out detection boxes so features are extracted from
-              background.
-            - "sift": Feature matching using
-              SIFT keypoints + SIFT descriptors + BFMatcher (L2),
-              followed by robust affine estimation (RANSAC).
-              Optionally masks out detection boxes so features are extracted from
-              background. "sift" generally produces fewer but more distinctive matches
-              than ORB at higher compute cost.
-            - "sparseOptFlow": Sparse optical flow using corner tracking:
-              goodFeaturesToTrack -> calcOpticalFlowPyrLK -> robust affine estimation
-              (RANSAC).
-            - "ecc": Global image alignment using the Enhanced Correlation Coefficient
-              (ECC) optimization method. This estimates a 2D Euclidean transform
-              directly from grayscale image intensities rather than from sparse feature
-              correspondences.
-
-        downscale:
-            Integer downscale factor applied to frames before running CMC.
-
-            Purpose:
-            - Speeds up feature extraction / optical flow.
-
-            Behavior:
-            - Frames are resized to (max(1, W//downscale), max(1, H//downscale))
-              for motion estimation so tiny inputs still produce a valid image.
-            - The resulting affine translation components H[0,2], H[1,2] are scaled back
-              by multiplying by `downscale`, so the transform is in original image
-              coordinates.
-
-        fast_threshold:
-            (ORB only) Threshold for the FAST keypoint detector.
-            Higher values yield fewer keypoints (more selective); lower values yield
-            more keypoints.
-
-        ransac_reproj_threshold:
-            (ORB and SIFT) RANSAC reprojection threshold in pixels passed to
-            OpenCV's affine estimation. It controls how far a point is allowed to
-            deviate from the estimated model while still being counted as an inlier.
-            Smaller values are stricter (reject more matches); larger values are more
-            tolerant.
-
-        max_spatial_distance_frac:
-            (ORB and SIFT) Maximum allowed spatial displacement for a tentative match,
-            expressed as a fraction of (image width, image height) *after downscale*.
-
-            Example:
-                If max_spatial_distance_frac = 0.25 and the downscaled frame is (W, H),
-                then a match is rejected if |dx| >= 0.25*W or |dy| >= 0.25*H.
-
-            Motivation:
-                Reject obviously incorrect descriptor matches whose displacement is
-                implausibly large.
-
-        roi_min_frac:
-            (ORB and SIFT) Lower bound of the region-of-interest (ROI) used to select
-            keypoints, expressed as a fraction of frame size. Points outside the ROI
-            are masked out.
-
-            Example:
-                roi_min_frac=0.02 means we ignore a ~2% border on each side.
-
-        roi_max_frac:
-            (ORB and SIFT) Upper bound of the ROI used to select keypoints (fraction of
-            frame size). Together with roi_min_frac, it defines a central rectangle:
-                [roi_min_frac..roi_max_frac] in both x and y.
-
-        sift_n_octave_layers:
-            (SIFT only) Number of octave layers used by SIFT when constructing the
-            scale-space pyramid. Increasing this can increase sensitivity to scale
-            changes, at higher compute cost.
-
-        sift_contrast_threshold:
-            (SIFT only) Threshold controlling how sensitive SIFT is
-            to low-contrast keypoints. Lower values generally produce more keypoints;
-            higher values are stricter.
-
-        sift_edge_threshold:
-            (SIFT only) Threshold controlling rejection of keypoints on edges.
-            Lower values reject more edge-like responses; higher values are more
-            permissive.
-
-        sof_max_corners:
-            (SparseOptFlow only) `maxCorners` passed to `cv2.goodFeaturesToTrack`.
-            Maximum number of corners to detect for tracking.
-            Larger values can improve robustness (more points), but cost more compute.
-
-        sof_quality_level:
-            (SparseOptFlow only) `qualityLevel` passed to `cv2.goodFeaturesToTrack`.
-            Minimum accepted quality of corners. A higher value keeps only stronger
-            corners; a lower value yields more corners (including weaker ones).
-
-        sof_min_distance:
-            (SparseOptFlow only) `minDistance` passed to `cv2.goodFeaturesToTrack`.
-            Minimum Euclidean distance (in pixels) between returned corners.
-            Higher values produce more spatially spread points; lower values allow
-            clustering.
-
-        sof_block_size:
-            (SparseOptFlow only) `blockSize` passed to `cv2.goodFeaturesToTrack`.
-            Size of the neighborhood used to compute corner quality (structure tensor
-            window).
-
-        sof_use_harris:
-            (SparseOptFlow only) `useHarrisDetector` passed to
-            `cv2.goodFeaturesToTrack`. If True, uses the Harris corner measure;
-            if False, uses the Shi-Tomasi measure.
-
-        sof_k:
-            (SparseOptFlow only) `k` passed to `cv2.goodFeaturesToTrack`.
-            Harris detector free parameter. Ignored if `sof_use_harris` is False.
-
-        ecc_number_of_iterations:
-            (ECC only) Maximum number of optimization iterations used by the ECC
-            alignment procedure.
-
-        ecc_termination_eps:
-            (ECC only) Convergence tolerance used by the ECC optimizer.
-            Smaller values require a more precise fit and may increase runtime.
-
-        ecc_gaussian_filter_size:
-            (ECC only) Gaussian filter size parameter passed to OpenCV's
-            `findTransformECC`. This can help stabilize optimization on noisy frames.
-            A value of 1 matches the current implementation.
-    """
+    """Configuration for camera motion compensation (CMC) affine estimation."""
 
     method: CMCMethod = "sparseOptFlow"
     downscale: int = 2
@@ -206,49 +69,9 @@ class CMCConfig:
 
 
 class CMC:
-    """
-    Camera motion compensation estimator.
-
-    Estimates a global 2D affine transform H (2x3) between consecutive frames and
-    provides helpers to apply that transform to predicted track states.
-
-    The ``estimate()`` method returns a 2x3 affine matrix ``H`` each frame. Pass it to
-    ``CMC.apply_batch`` or ``BoTSORTTracklet.apply_cmc`` to warp Kalman states before
-    data association. ``apply_batch`` is BoT-SORT-specific and requires tracklets with
-    a ``state_estimator.kf`` attribute; see :meth:`apply_batch` for details.
-
-    Typical usage (integrating CMC into a tracker loop)::
-
-        cmc = CMC(CMCConfig(method="sparseOptFlow"))
-
-        for frame_rgb, detections in video:
-            for trk in tracker.tracks:
-                trk.predict()
-            H = cmc.estimate(frame_rgb, detections.xyxy)
-            CMC.apply_batch(H, tracker.tracks)
-            # then run data association …
-
-    Internal state:
-        - Keeps previous-frame features / points depending on the chosen method.
-        - On the first frame (or after reset), returns identity transform.
-
-    Notes:
-        - H maps points from previous frame coordinates to current frame coordinates.
-        - This class does not perform any drawing/visualization; it estimates motion
-          and applies affine warps to Kalman states when using ``apply_batch``.
-    """
+    """Estimate a 2x3 global affine transform between consecutive RGB frames and warp track states."""
 
     def __init__(self, cfg: CMCConfig | None = None) -> None:
-        """Initialize CMC.
-
-        Args:
-            cfg: Optional configuration. If None, defaults are used.
-
-        Notes:
-            - Detector/extractor/matcher are only created if method is "orb" or "sift".
-            - feature_params are only created if method is "sparseOptFlow".
-            - ECC optimization settings are created for "ecc".
-        """
         self.cfg = cfg or CMCConfig()
         self.downscale = max(1, int(self.cfg.downscale))
 
@@ -296,12 +119,7 @@ class CMC:
         self.reset()
 
     def reset(self) -> None:
-        """Reset internal state.
-
-        After calling reset:
-        - The next `estimate()` call returns identity and initializes prev-frame state.
-        - This should be called when starting a new sequence or after a scene cut.
-        """
+        """Clear previous-frame state; the next `estimate()` returns identity."""
         self._initialized = False
         self.frames_failed = 0
 
@@ -316,28 +134,10 @@ class CMC:
         self._prev_points: np.ndarray | None = None
 
     def estimate(self, frame_rgb: np.ndarray, dets_xyxy: np.ndarray | None = None) -> np.ndarray:
-        """
-        Estimate global affine transform H (2x3) from previous frame to current frame.
+        """Estimate the float32 `(2, 3)` affine transform from the previous frame to `frame_rgb`.
 
-        Args:
-            frame_rgb: Current frame in RGB format (uint8), shape (H, W, 3).
-            dets_xyxy: Optional detections (N,4) in xyxy format, in original image
-                scale. Used by feature-based methods (ORB and SIFT) to mask out object
-                regions during motion estimation.
-
-        Returns:
-            Affine transform matrix of shape (2, 3), dtype float32.
-            Identity if not enough correspondences, if not initialized yet, or if
-            the current frame size differs from the previous frame's (mid-stream
-            resolution change).
-
-        Examples:
-            >>> import numpy as np
-            >>> cmc = CMC(CMCConfig(method="sparseOptFlow"))
-            >>> frame = np.zeros((240, 320, 3), dtype=np.uint8)
-            >>> H = cmc.estimate(frame)  # first frame always returns identity
-            >>> H.shape
-            (2, 3)
+        Returns identity on the first frame, mid-stream resolution changes, or failed matches.
+        `dets_xyxy` masks foreground regions for ORB/SIFT.
         """
         if frame_rgb is None:
             return np.eye(2, 3, dtype=np.float32)
@@ -355,27 +155,6 @@ class CMC:
         return np.eye(2, 3, dtype=np.float32)
 
     def _estimate_feature_affine(self, frame_rgb: np.ndarray, dets_xyxy: np.ndarray | None = None) -> np.ndarray:
-        """Feature affine estimation.
-
-        ORB-based or SIFT-based (different initializations of self.detector, self.extractor and self.matcher for
-        ORB and SIFT)
-
-        Steps:
-            1) Convert to grayscale (+ optional downscale).
-            2) Create ROI mask and optionally mask out detections (background emphasis).
-            3) Detect FAST keypoints and compute ORB or SIFT descriptors.
-            4) KNN match descriptors against previous frame (ratio test).
-            5) Filter matches by max spatial displacement and by 2.5*std inliers.
-            6) Estimate affine transform with RANSAC.
-            7) Scale translation back up if downscaled.
-
-        Args:
-            frame_rgb: Current RGB frame.
-            dets_xyxy: Optional detection boxes for masking (original image scale).
-
-        Returns:
-            Affine transform matrix (2, 3) mapping previous frame to current, float32.
-        """
         img_h, img_w = frame_rgb.shape[:2]
         gray = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2GRAY)
 
@@ -484,22 +263,6 @@ class CMC:
         return affine_mtx
 
     def _estimate_sparse_optflow(self, frame_rgb: np.ndarray) -> np.ndarray:
-        """Sparse optical-flow-based affine estimation.
-
-        Steps:
-            1) grayscale (+ optional downscale)
-            2) detect corners using goodFeaturesToTrack
-            3) compute correspondences via calcOpticalFlowPyrLK(prev, curr, prev_points)
-            4) keep only points with a nonzero status
-            5) estimate affine transform with RANSAC
-            6) scale translation back up if downscaled
-
-        Args:
-            frame_rgb: Current RGB frame.
-
-        Returns:
-            Affine transform matrix (2, 3) mapping previous frame to current, float32.
-        """
         img_h, img_w = frame_rgb.shape[:2]
         frame = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2GRAY)
 
@@ -600,31 +363,6 @@ class CMC:
         return affine_mtx
 
     def _estimate_ecc(self, frame_rgb: np.ndarray) -> np.ndarray:
-        """ECC-based affine motion estimation.
-
-        This method estimates a global 2D Euclidean transform between the previous
-        frame and the current frame using OpenCV's Enhanced Correlation Coefficient
-        (ECC) image alignment algorithm.
-
-        Steps:
-            1) Convert the current frame to grayscale.
-            2) Optionally smooth and downscale the frame.
-            3) If this is the first frame, store it and return identity.
-            4) Optimize a 2x3 warp matrix aligning the previous frame to the current
-               frame.
-            5) If optimization succeeds, return the estimated transform.
-               Otherwise, keep the identity transform.
-            6) Store the current frame for the next call.
-
-        Args:
-            frame_rgb: Current frame in RGB format.
-
-        Returns:
-            Affine transform matrix of shape (2, 3), dtype float32, mapping
-            previous-frame coordinates to current-frame coordinates. Returns
-            identity if initialization has not yet occurred or if ECC
-            optimization fails.
-        """
         img_h, img_w = frame_rgb.shape[:2]
         frame = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2GRAY)
 
@@ -686,42 +424,7 @@ class CMC:
         rot_mtx: np.ndarray,
         translation: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Transform four box corners via rot_mtx/translation and return the enclosing axis-aligned box.
-
-        Takes per-axis coordinate arrays (not a packed (N, 4) array) and returns
-        per-axis result arrays of the same shape. The four corners are
-        ``(x1, y1)``, ``(x2, y1)``, ``(x2, y2)``, ``(x1, y2)``; after the affine
-        transform the axis-aligned bounding box of the transformed corners is returned.
-
-        Transforming only two corners can invert the box or produce invalid geometry
-        under rotation or reflection; transforming all four corners and taking the
-        enclosing axis-aligned box always yields a valid result.
-
-        Args:
-            x1: Left edge coordinate(s) as a NumPy scalar (shape ``()``) or 1-D
-                array (shape ``(N,)``).
-            y1: Top edge coordinate(s), same shape as ``x1``.
-            x2: Right edge coordinate(s), same shape as ``x1``.
-            y2: Bottom edge coordinate(s), same shape as ``x1``.
-            rot_mtx: 2x2 rotation/shear sub-matrix of the affine transform.
-            translation: Optional 2-element translation vector.
-
-        Returns:
-            Tuple ``(new_x1, new_y1, new_x2, new_y2)`` -- per-axis min and max of
-            the four transformed corners, same shape as inputs.
-
-        Examples:
-            >>> import numpy as np
-            >>> rot_mtx = np.eye(2, dtype=np.float64)
-            >>> translation = np.array([5.0, -3.0])
-            >>> x1 = np.array([10.0, 20.0])
-            >>> y1 = np.array([20.0, 30.0])
-            >>> x2 = np.array([50.0, 60.0])
-            >>> y2 = np.array([80.0, 90.0])
-            >>> nx1, ny1, nx2, ny2 = CMC.warp_xyxy_corners(x1, y1, x2, y2, rot_mtx, translation)
-            >>> nx1.tolist()
-            [15.0, 25.0]
-        """
+        """Transform all four box corners by `rot_mtx`/`translation` and return enclosing `(x1, y1, x2, y2)` arrays."""
         corners = np.stack(
             [
                 np.stack([x1, y1], axis=-1),
@@ -740,47 +443,9 @@ class CMC:
 
     @staticmethod
     def apply_batch(affine_mtx: np.ndarray | None, tracklets: Sequence[BaseTracklet]) -> None:
-        """Apply a 2x3 affine camera-motion transform to a list of tracklets' Kalman states.
+        """Warp Kalman states and covariances of a homogeneous `tracklets` sequence in place.
 
-        .. note::
-            It requires each tracklet to expose a ``state_estimator`` with a
-            ``kf.state`` state-vector column (``(dim, 1)``) and ``kf.state_covariance``
-            matrix, matching the layout of ``XCYCWHStateEstimator``,
-            ``XCYCSRStateEstimator`` or ``XYXYStateEstimator``. Passing arbitrary
-            tracklets without this layout will raise ``AttributeError`` at runtime.
-            Only the live filter state is transformed; trackers that keep more
-            per-track geometry (OC-SORT's observation history) warp it themselves.
-
-        All tracklets in the list must share the same state representation type.
-        Pass a heterogeneous list and ``TypeError`` is raised immediately.
-
-        For XYXY-state tracks, positions and velocities are updated via four-corner
-        enclosure (``CMC.warp_xyxy_corners``) so that axis-alignment is preserved under
-        rotation, reflection, and shear. The state covariance is updated with the
-        block-diagonal rotation matrix only when ``rot_mtx`` is axis-aligned
-        (off-diagonals < 1e-6). When ``rot_mtx`` has cross-axis terms, the covariance is
-        left unchanged.
-
-        For XCYCWH- and XCYCSR-state tracks, only the centre position and velocity are
-        rotated; the size terms and their velocities are not transformed.
-
-        Args:
-            affine_mtx: 2x3 affine transform matrix returned by ``CMC.estimate()``. If
-                ``None``, this method is a no-op.
-            tracklets: Homogeneous list of tracklets, each with a
-                ``state_estimator.kf.state`` state vector and ``kf.state_covariance`` covariance.
-
-        Raises:
-            TypeError: If tracklets in the list have different state estimator types.
-
-        Examples:
-            >>> import numpy as np
-            >>> from pixelflow.tracker.botsort.tracklet import BoTSORTTracklet
-            >>> bbox = np.array([10.0, 20.0, 50.0, 80.0])
-            >>> track = BoTSORTTracklet(bbox)
-            >>> affine_mtx = np.eye(2, 3, dtype=np.float32)
-            >>> CMC.apply_batch(affine_mtx, [track])  # identity -- state unchanged
-            >>> CMC.apply_batch(None, [track])  # None -- no-op
+        No-op if `affine_mtx` is `None` or `tracklets` is empty. Raises `TypeError` on mixed state estimator types.
         """
         from pixelflow.tracker.utils.state_representations import XYXYStateEstimator
 
@@ -813,22 +478,6 @@ def _warp_kalman_states(
     *,
     is_xyxy: bool,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Apply a 2x3 affine camera-motion transform to stacked Kalman states and covariances.
-
-    Centre-based states (``XCYCWH``, ``XCYCSR``: ``[xc, yc, _, _, vx, vy, ...]``) have
-    their centre position and velocity transformed; the size terms are left
-    unchanged. ``XYXY`` states are warped corner-wise (see ``CMC.apply_batch``).
-
-    Args:
-        states: ``(N, dim)`` state vectors.
-        covariances: ``(N, dim, dim)`` state covariances.
-        affine_mtx: 2x3 affine transform returned by ``CMC.estimate()``.
-        is_xyxy: Whether the states use the ``XYXY`` layout.
-
-    Returns:
-        Transformed ``(states, covariances)``; the inputs are modified in place
-            where possible.
-    """
     rot_mtx = affine_mtx[:2, :2].astype(np.float64)
     translation = affine_mtx[:2, 2].astype(np.float64)
     dim = states.shape[1]

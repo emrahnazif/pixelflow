@@ -23,79 +23,10 @@ from pixelflow.tracker.utils.state_representations import (
 
 
 class BoTSORT(BaseTracker):
-    """BoT-SORT-style multi-object tracker (IoU association + optional CMC).
+    """BoT-SORT multi-object tracker using score-fused IoU association and optional camera motion compensation (CMC).
 
-    Ported without upstream's optional ReID (appearance) association.
-
-    The tracker maintains a list of active tracks (Kalman-filter-based) and, for each
-    frame, performs:
-      1) Predict existing track states (Kalman predict)
-      2) Split detections into high/low confidence groups
-      3) Split tracks into confirmed, unconfirmed, and lost
-      4) Apply camera motion compensation to predicted tracks
-      5) Associate high-confidence detections to confirmed + lost tracks
-         (IoU fused with detection scores)
-      6) Associate low-confidence detections to remaining tracks
-         (excluding lost tracks)
-      7) Match remaining unmatched high-confidence detections to unconfirmed tracks
-         and remove unmatched unconfirmed tracks
-      8) Spawn new tracks from still unmatched high-confidence detections
-         (instantly activated on the very first frame)
-      9) Remove tracks that have been lost for too long
-
-    Args:
-        lost_track_buffer: Non-negative time buffer (in frames at 30 FPS) for
-            keeping lost tracks alive before deletion. `0` deletes a confirmed
-            track on the first missed frame. This is scaled by `frame_rate`.
-        frame_rate: Video frame rate used to scale the lost track buffer to
-            time-like behavior. Must be positive; ``None`` means 30.
-        track_activation_threshold: Minimum detection confidence to spawn a new
-            track.
-        minimum_consecutive_frames: Number of successful updates required before
-            assigning a stable track ID (before that, ``tracker_id = None``).
-        minimum_iou_threshold_first_assoc: Minimum fused similarity (IoU x
-            detection confidence) to accept a detection-track association during
-            the first association step.
-        minimum_iou_threshold_second_assoc: Minimum IoU to accept a
-            detection-track association during the second association step.
-            No score fusion is applied in this pass, so this is plain IoU.
-        minimum_iou_threshold_unconfirmed_assoc: Minimum fused similarity (IoU x
-            score) to accept a match between an unconfirmed track and a remaining
-            high-confidence detection.  Corresponds to the original ByteTrack's
-            hardcoded cost threshold of 0.7 (= similarity 0.3).
-        high_conf_det_threshold: Confidence threshold used to split detections into:
-            - high confidence: confidence >= threshold
-            - low confidence:  confidence < threshold
-        enable_cmc: Whether to build the internal frame-based camera motion
-            compensation (CMC) estimator, used when ``update()`` receives a
-            ``frame``. A precomputed ``cmc_transform`` passed to ``update()`` is applied
-            regardless of this flag.
-        cmc_method: CMC method string passed into `CMCConfig(method=...)`.
-            Supported values: "orb", "sift", "sparseOptFlow", "ecc". See CMCConfig.
-        cmc_downscale: Downscale factor used inside CMC for speed/robustness.
-        instant_first_frame_activation: If ``True`` (default), tracks spawned on
-            the very first frame receive a real tracker ID immediately. If ``False``,
-            they start as unconfirmed (``tracker_id = None``) and must survive
-            ``minimum_consecutive_frames`` before getting an ID, matching the
-            behaviour on every other frame.
-        state_estimator_class: State estimator class for tracklets. Defaults
-            to ``XCYCWHStateEstimator``.
-        iou: IoU similarity metric instance to use for data association.
-            Defaults to standard `IoU`. Can be replaced with any `BaseIoU`
-            subclass (e.g. GIoU, DIoU, CIoU) to change how bounding-box
-            similarity is computed during association.
-            ``None`` (the default) means ``IoU()``.
-
-    Notes:
-        - Positive `maximum_frames_without_update` values are scaled by
-          ``frame_rate`` and rounded up to at least one missed frame. Explicit
-          zero-buffer configurations remain zero.
-        - Camera motion compensation in :meth:`update` takes its transform from
-          one of two alternatives: the current video frame via ``frame``
-          (estimated internally, requires ``enable_cmc=True``) or a precomputed
-          2x3 affine via the keyword-only ``cmc_transform`` (applied regardless of
-          ``enable_cmc``). Passing both raises ``ValueError``; passing neither
-          skips CMC for that step.
+    Pass either `frame` (when `enable_cmc=True`) or a precomputed `(2, 3)` `cmc_transform`
+    to `update()`; passing both raises `ValueError`.
     """
 
     def __init__(
@@ -141,31 +72,6 @@ class BoTSORT(BaseTracker):
 
     @staticmethod
     def _validate_cmc_matrix(cmc_transform: np.ndarray) -> np.ndarray:
-        """Check a precomputed camera-motion transform before any tracker state changes.
-
-        ``update()`` calls this before predict, so a rejected ``cmc_transform`` leaves tracks,
-        IDs and the timestamp anchor untouched (same contract as
-        input validation).
-
-        Args:
-            cmc_transform: Value passed to ``update(cmc_transform=...)``. Must be a real-valued
-                ``(2, 3)`` affine transform mapping previous-frame to current-frame
-                pixel coordinates, the same convention as ``CMC.estimate()``.
-
-        Returns:
-            The transform as a new ``float64`` array of shape ``(2, 3)``.
-
-        Raises:
-            ValueError: If ``cmc_transform`` is not a real-valued numeric array, does not
-                have shape ``(2, 3)`` (3x3 homographies are rejected), or contains
-                NaN or inf.
-
-        Example:
-            >>> import numpy as np
-            >>> shift = np.array([[1, 0, 5], [0, 1, -2]])
-            >>> BoTSORT._validate_cmc_matrix(shift).tolist()
-            [[1.0, 0.0, 5.0], [0.0, 1.0, -2.0]]
-        """
         try:
             matrix = np.asarray(cmc_transform)
         except ValueError as exc:
@@ -193,64 +99,10 @@ class BoTSORT(BaseTracker):
         *,
         cmc_transform: np.ndarray | None = None,
     ) -> Detections:
-        """
-        Update the tracker with detections from the current frame.
+        """Associate `detections` and return a copy with `tracker_id` populated.
 
-        This is the main per-frame entry point.
-
-        Args:
-            detections: `Detections` for the current frame; each needs a box.
-                Confidence is optional but recommended (missing counts as 1.0).
-            frame: Current video frame in RGB format (H, W, 3), or ``None``.
-                When given and ``enable_cmc=True``, the internal CMC estimator
-                computes the camera motion from it. Mutually exclusive with
-                ``cmc_transform``.
-            timestamp: Absolute time of the current frame in seconds, or ``None``
-                for fixed-rate mode (``frame_step = 1.0`` per call).
-            cmc_transform: Keyword-only precomputed camera-motion transform for this
-                step, or ``None``. A ``(2, 3)`` affine matrix mapping
-                previous-frame to current-frame pixel coordinates (original image
-                scale), the same convention as ``CMC.estimate()``. Applied
-                regardless of ``enable_cmc``. Mutually exclusive with ``frame``.
-
-        Returns:
-            A copy of `detections`, in the same order, with `tracker_id` set on
-            each detection of a confirmed track and `None` on the others,
-            including detections with a confidence of 0.1 or less, which are
-            ignored.
-
-        Raises:
-            TypeError: If `detections` is not a `Detections`.
-            ValueError: If a detection has no box, if both
-                ``frame`` and ``cmc_transform`` are given, or if ``cmc_transform`` is not a
-                finite real-valued ``(2, 3)`` matrix. All checks run before any
-                tracker state is advanced, so a failed call leaves the tracker
-                unchanged.
-
-        Warns:
-            UserWarning: If ``timestamp`` is earlier than the previous call
-                (backwards order); the whole update is skipped and all output
-                IDs are ``None``. If ``timestamp`` equals the previous call
-                (duplicate); predict is skipped but association still runs on
-                the last state.
-
-        Notes:
-            - Camera motion compensation (CMC) warps predicted track states before
-              association. The transform comes from one of two alternatives: pass
-              the current video frame via ``frame`` so the internal estimator
-              (built when ``enable_cmc=True``) computes it, or pass a precomputed
-              transform via ``cmc_transform``, which is applied regardless of
-              ``enable_cmc``.
-            - Passing both ``frame`` and ``cmc_transform`` raises ``ValueError``. When both
-              are ``None``, CMC is silently skipped for that step; ``frame`` alone
-              is also ignored when ``enable_cmc=False``.
-            - ``cmc_transform`` is a per-frame ``(2, 3)`` affine mapping previous-frame to
-              current-frame pixel coordinates, the convention of
-              ``CMC.estimate()``. A 3x3 homography, such as the cumulative one
-              emitted by ``MotionEstimator``, is rejected.
-            - Applying ``cmc_transform`` resets the internal estimator, so switching back
-              to ``frame`` re-initializes it (one uncompensated step) instead of
-              compensating the externally handled motion twice.
+        Supply at most one of RGB `frame` (internal CMC when `enable_cmc=True`) or
+        keyword-only `(2, 3)` `cmc_transform`; detections with confidence `<= 0.1` are ignored.
         """
         detection_boxes, confidences = self._to_arrays(detections)
         if frame is not None and cmc_transform is not None:
@@ -448,7 +300,6 @@ class BoTSORT(BaseTracker):
         out_det_indices: list[int],
         out_tracker_ids: list[int],
     ) -> None:
-        """Update a track from a matched detection and record output indices."""
         track.update(bbox)
         if track.number_of_successful_updates >= self.minimum_consecutive_frames and track.tracker_id == -1:
             track.tracker_id = self._allocate_tracker_id()
@@ -462,7 +313,6 @@ class BoTSORT(BaseTracker):
         tracklet_boxes_by_id: dict[int, np.ndarray],
         scores: np.ndarray,
     ) -> np.ndarray:
-        """Score-fused association similarity."""
         iou_sim_raw = self.iou.normalize_for_fusion(self._get_iou_matrix(tracklets, boxes, tracklet_boxes_by_id))
         return _fuse_score(iou_sim_raw, scores)
 
@@ -474,21 +324,6 @@ class BoTSORT(BaseTracker):
         *,
         metric: BaseIoU | None = None,
     ) -> np.ndarray:
-        """Compute IoU similarity between tracklet states and detection boxes.
-
-        Args:
-            tracklets: Tracklets forming the rows of the returned matrix.
-            detections: Detection boxes in ``xyxy`` format forming the columns.
-            tracklet_boxes_by_id: Mapping from ``id(track)`` to the track's
-                predicted state bbox, computed once per ``update()`` and reused
-                across association stages to avoid recomputing ``get_state_bbox``.
-            metric: IoU variant to score with, defaulting to ``self.iou``.
-
-        Raises:
-            KeyError: If a tracklet passed in is absent from ``tracklet_boxes_by_id``
-                — an internal-invariant violation, since the map is built from
-                ``self.tracks`` and every tracklet here is drawn from it.
-        """
         if len(tracklets) == 0:
             tracklet_boxes = np.empty((0, 4))
         else:
@@ -507,23 +342,6 @@ class BoTSORT(BaseTracker):
         similarity_matrix: np.ndarray,
         min_similarity_thresh: float,
     ) -> tuple[list[tuple[int, int]], list[int], list[int]]:
-        """Associate detections to tracks based on Similarity (IoU) using the Jonker-Volgenant algorithm approach with
-        no initialization instead of the Hungarian algorithm as mentioned in the SORT paper, but it solves the
-        assignment problem in an optimal way.
-
-        Args:
-            similarity_matrix: Similarity matrix between tracks (rows) and detections
-            (columns). min_similarity_thresh: Minimum similarity threshold for a valid
-            match.
-
-        Returns:
-            matched: List of ``(tracker_idx, detection_idx)`` tuples for
-                associations that meet the similarity threshold.
-            unmatched_tracks: Sorted list of track indices not matched to any
-                detection.
-            unmatched_detections: Sorted list of detection indices not matched
-                to any track.
-        """
         matched_indices = []
         n_tracks, n_detections = similarity_matrix.shape
         unmatched_tracks = set(range(n_tracks))
@@ -550,13 +368,6 @@ class BoTSORT(BaseTracker):
         out_tracker_ids: list[int],
         is_first_frame: bool = False,
     ) -> None:
-        """Create new tracklets from unmatched high-confidence detections.
-
-        On the very first frame, new tracklets are immediately activated with a
-        real tracker ID, following the original ByteTrack convention where
-        ``activate()`` sets ``is_activated = True`` only when
-        ``frame_id == 1``.
-        """
         for det_local_idx in unmatched_high_local:
             global_idx = int(high_indices[det_local_idx])
             conf = float(confidences[global_idx])
@@ -574,10 +385,7 @@ class BoTSORT(BaseTracker):
                 out_tracker_ids.append(-1)
 
     def reset(self) -> None:
-        """Reset tracker state by clearing all tracks and resetting ID counter.
-
-        Call this method when switching to a new video or scene.
-        """
+        """Clear all tracks, CMC state, and reset ID allocation to 1."""
         self.tracks = []
         self.frame_id = 0
         self._last_timestamp = None

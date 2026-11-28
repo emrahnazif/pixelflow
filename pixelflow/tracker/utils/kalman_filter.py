@@ -12,40 +12,9 @@ from numpy.typing import NDArray
 
 
 class KalmanFilter:
-    """Generic Kalman filter for state estimation.
-
-    A standard linear Kalman filter for state estimation.
-    This is a clean, general-purpose implementation that can be used by any
-    tracker. Performs predict/update algebra only. Process models
-    (transition_mtx, process_noise) are supplied externally — see
-    ``pixelflow.tracker.utils.motion_models`` and ``BaseStateEstimator`` in
-    ``state_representations.py``.
-
-    Attributes:
-        dim_x: Dimension of state vector.
-        dim_z: Dimension of measurement vector.
-        state: State vector (dim_x, 1).
-        state_covariance: State covariance matrix (dim_x, dim_x).
-        transition_mtx: State transition matrix (dim_x, dim_x).
-        observation_mtx: Measurement function matrix (dim_z, dim_x).
-        process_noise: Process noise covariance (dim_x, dim_x).
-        measurement_noise: Measurement noise covariance (dim_z, dim_z).
-        state_prior: Prior state estimate (after predict, before update).
-        state_covariance_prior: Prior covariance (after predict, before update).
-        state_post: Posterior state estimate (after update).
-        state_covariance_post: Posterior covariance (after update).
-        kalman_gain: Kalman gain matrix (dim_x, dim_z).
-        innovation: Measurement residual (dim_z, 1).
-        innovation_cov: Innovation covariance (dim_z, dim_z).
-    """
+    """Linear Kalman filter performing predict/update algebra; motion/noise matrices are configured externally."""
 
     def __init__(self, dim_x: int, dim_z: int) -> None:
-        """Initialize Kalman filter.
-
-        Args:
-            dim_x: Dimension of state vector.
-            dim_z: Dimension of measurement vector.
-        """
         if dim_x < 1:
             raise ValueError("dim_x must be 1 or greater")
         if dim_z < 1:
@@ -80,12 +49,7 @@ class KalmanFilter:
         self._identity: NDArray[np.float64] = np.eye(dim_x, dtype=np.float64)
 
     def predict(self) -> None:
-        """Predict next state (prior) using ``transition_mtx`` and ``process_noise``.
-
-        Computes:
-            state = transition_mtx @ state
-            state_covariance = transition_mtx @ state_covariance @ transition_mtx.T + process_noise
-        """
+        """Propagate state and covariance one step using `transition_mtx` and `process_noise`."""
         self.state = self.transition_mtx @ self.state
         self.state_covariance = self.transition_mtx @ self.state_covariance @ self.transition_mtx.T + self.process_noise
 
@@ -97,13 +61,7 @@ class KalmanFilter:
         self.state_covariance_prior = self.state_covariance
 
     def update(self, z: NDArray[np.float64] | None) -> None:
-        """Update state estimate with measurement.
-
-        If z is None, the state is not updated (prediction only).
-
-        Args:
-            z: Measurement vector (dim_z, 1) or None for no observation.
-        """
+        """Update state estimate with measurement `z` (`(dim_z, 1)`), or skip if `z` is `None`."""
         if z is None:
             # No observation - posterior equals prior (reference; see predict()).
             self.state_post = self.state
@@ -139,13 +97,7 @@ class KalmanFilter:
         self.state_covariance_post = self.state_covariance
 
     def get_state(self) -> dict:
-        """Get current filter state for saving.
-
-        ``process_noise`` reflects the last predict step's Q, which may be DWNA gap-scaled rather than one-frame noise.
-
-        Returns:
-            Dictionary with state vector and all matrices.
-        """
+        """Return deep-copied filter state and matrices (note: `process_noise` is the last step's `Q`)."""
         return {
             "state": self.state.copy(),
             "state_covariance": self.state_covariance.copy(),
@@ -156,11 +108,7 @@ class KalmanFilter:
         }
 
     def set_state(self, state: dict) -> None:
-        """Restore filter state from saved dictionary.
-
-        Args:
-            state: Dictionary from get_state().
-        """
+        """Restore filter state and matrices from a dictionary returned by `get_state()`."""
         self.state = state["state"].copy()
         self.state_covariance = state["state_covariance"].copy()
         self.transition_mtx = state["transition_mtx"].copy()

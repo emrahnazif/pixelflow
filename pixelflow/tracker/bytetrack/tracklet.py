@@ -28,28 +28,14 @@ class ByteTrackTracklet(BaseTracklet):
         self.number_of_successful_consecutive_updates = 1
 
     def update(self, bbox: np.ndarray) -> None:
-        """Update tracklet state with a new bounding-box observation.
-
-        Args:
-            bbox: Bounding box `[x1, y1, x2, y2]`.
-        """
+        """Update Kalman state with a matched XYXY `bbox`."""
         self.state_estimator.update(bbox)
         self.time_since_update = 0
         self.time_since_update_seconds = 0.0
         self.number_of_successful_consecutive_updates += 1
 
     def predict(self, timing: PredictTiming = FIXED_RATE_TIMING) -> np.ndarray:
-        """Predict next bounding box position and advance missed-frame clock.
-
-        Propagates the Kalman filter and advances `time_since_update`, `age`,
-        and the consecutive-update counter. On missed frames (when
-        `time_since_update > 0` at call time), resets
-        `number_of_successful_consecutive_updates` to 0 so the counter
-        reflects only truly consecutive observations.
-
-        Returns:
-            Predicted bounding box `[x1, y1, x2, y2]`.
-        """
+        """Predict next XYXY bbox, resetting consecutive-update count on missed frames."""
         self.state_estimator.predict(timing.frame_step, timing.frame_rate)
 
         if self.time_since_update > 0:
@@ -58,11 +44,9 @@ class ByteTrackTracklet(BaseTracklet):
         return self.state_estimator.state_to_bbox()
 
     def get_state_bbox(self) -> np.ndarray:
-        """Get current bounding box estimate from the filter/state."""
         return self.state_estimator.state_to_bbox()
 
     def _configure_noise(self) -> None:
-        """Configure Kalman filter noise (original ByteTrack tuning)."""
         kf = self.state_estimator.kf
         self.state_estimator.set_kf_covariances(
             measurement_noise=kf.measurement_noise * 0.1,
