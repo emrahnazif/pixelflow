@@ -86,10 +86,12 @@ def _canonicalize_ring(pts: np.ndarray) -> Tuple[np.ndarray, np.ndarray, float]:
     if start:
         pts = np.concatenate((pts[start:], pts[:start]), axis=0)
 
-    # Consistent clockwise winding in screen coordinates (+y down): signed area > 0.
+    # Zero-allocation signed-area check for clockwise screen winding (+y down -> area2 > 0).
+    x = pts[:, 0]
+    y = pts[:, 1]
     area2 = float(
-        np.dot(pts[:, 0], np.roll(pts[:, 1], -1))
-        - np.dot(pts[:, 1], np.roll(pts[:, 0], -1))
+        np.dot(x[:-1], y[1:]) + x[-1] * y[0]
+        - np.dot(y[:-1], x[1:]) - y[-1] * x[0]
     )
     if area2 < 0.0:
         pts = pts[::-1]
@@ -128,7 +130,7 @@ def _sample_dashes(
 
     period = total_len / n_dashes
     dash_len = period * duty
-    samples = max(6, min(24, int(round(dash_len / 6.0)) + 2))
+    samples = max(5, min(20, int(round(dash_len / 7.5)) + 2))
 
     phase_s = (phase % 1.0) * total_len
     starts = (phase_s + np.arange(n_dashes, dtype=np.float32) * period) % total_len
@@ -171,55 +173,14 @@ def _base_polygons(
     return polys
 
 
-def _exterior_arrays(geom) -> List[np.ndarray]:
+def _geom_components(geom) -> List[Polygon]:
     if geom is None or geom.is_empty:
         return []
     if geom.geom_type == "Polygon":
-        return [shapely.get_coordinates(geom.exterior).astype(np.float32)]
+        return [geom]
     if geom.geom_type == "MultiPolygon":
-        return [
-            shapely.get_coordinates(g.exterior).astype(np.float32)
-            for g in geom.geoms
-            if not g.is_empty
-        ]
+        return [g for g in geom.geoms if not g.is_empty]
     return []
-
-
-def _draw_ring_polylines(
-    image: np.ndarray,
-    ring_polylines: List[np.ndarray],
-    ring_color: Tuple[int, int, int],
-    ring_thick: int,
-    ring_opacity: float,
-    is_closed: bool,
-    bbox: Tuple[float, float, float, float],
-    pad: int,
-    small: Optional[np.ndarray],
-    scale: int,
-) -> None:
-    if small is not None:
-        s_polys = [p // scale for p in ring_polylines]
-        s_color = tuple(int(c * ring_opacity) for c in ring_color)
-        s_thick = max(1, int(round((ring_thick + 1) / scale)))
-        cv2.polylines(small, s_polys, isClosed=is_closed, color=s_color, thickness=s_thick, lineType=cv2.LINE_AA)
-
-    if ring_opacity >= 0.99:
-        cv2.polylines(image, ring_polylines, isClosed=is_closed, color=ring_color, thickness=ring_thick, lineType=cv2.LINE_AA)
-        return
-
-    h, w = image.shape[:2]
-    x1, y1, x2, y2 = bbox
-    rx1 = max(0, int(np.floor(x1)) - pad)
-    ry1 = max(0, int(np.floor(y1)) - pad)
-    rx2 = min(w, int(np.ceil(x2)) + pad + 1)
-    ry2 = min(h, int(np.ceil(y2)) + pad + 1)
-    if rx1 < rx2 and ry1 < ry2:
-        roi = image[ry1:ry2, rx1:rx2]
-        overlay = roi.copy()
-        offset_xy = np.array([rx1, ry1], dtype=np.int32)
-        local = [p - offset_xy for p in ring_polylines]
-        cv2.polylines(overlay, local, isClosed=is_closed, color=ring_color, thickness=ring_thick, lineType=cv2.LINE_AA)
-        cv2.addWeighted(overlay, ring_opacity, roi, 1.0 - ring_opacity, 0.0, dst=roi)
 
 
 def contour_rings(
@@ -267,9 +228,8 @@ def contour_rings(
 
     h, w = image.shape[:2]
 
-    # Gather all base polygons across the frame so Shapely can buffer them in C vector batches.
     flat_polys: List[Polygon] = []
-    det_meta: List[Tuple[Any, int, int, Tuple[int, int, int], float, float, List[float]]] = []
+    det_meta: List[Tuple[Any, int, int, Tuple[int, int, int], float, float, Tuple[float, float, float, float]]] = []
     for idx, det in enumerate(detections):
         base_polys = _base_polygons(det, shape, (h, w), simplify)
         if not base_polys:
@@ -283,7 +243,7 @@ def contour_rings(
             u = max(0.0, min(1.0, det_t / reveal))
             reveal_scale = 1.0 - (1.0 - u) ** 3
         cls_key = det.class_id if det.class_id is not None else det.class_name
-        det_meta.append((cls_key, start_i, len(flat_polys), det_color, det_t, reveal_scale, det.bbox))
+        det_meta.append((cls_key, start_i, len(flat_polys), det_color, det_t, reveal_scale, tuple(det.bbox)))
 
     if not flat_polys:
         return image
@@ -304,152 +264,246 @@ def contour_rings(
     if glow > 0 and glow_intensity > 0.0:
         small, scale = _make_glow_canvas(image)
 
-    # Pre-group detection indices by class when merge is enabled.
-    class_groups: Dict[Any, List[int]] = defaultdict(list)
+    # Queue translucent strokes so ALL translucent rings composite in ONE SIMD pass at the end.
+    translucent_queue: List[Tuple[List[np.ndarray], Tuple[int, int, int], int, float, bool]] = []
+    t_min_x = float("inf")
+    t_min_y = float("inf")
+    t_max_x = float("-inf")
+    t_max_y = float("-inf")
+    t_max_thick = 1
+
+    def _emit_ring(
+        polylines: List[np.ndarray],
+        color: Tuple[int, int, int],
+        rthick: int,
+        ropacity: float,
+        is_closed: bool,
+        bounds: Tuple[float, float, float, float],
+    ) -> None:
+        nonlocal t_min_x, t_min_y, t_max_x, t_max_y, t_max_thick
+        if not polylines:
+            return
+        if small is not None:
+            s_polys = [p // scale for p in polylines]
+            s_color = (int(color[0] * ropacity), int(color[1] * ropacity), int(color[2] * ropacity))
+            s_thick = max(1, int(round((rthick + 1) / scale)))
+            cv2.polylines(small, s_polys, isClosed=is_closed, color=s_color, thickness=s_thick, lineType=cv2.LINE_AA)
+        if ropacity >= 0.99:
+            cv2.polylines(image, polylines, isClosed=is_closed, color=color, thickness=rthick, lineType=cv2.LINE_AA)
+        else:
+            translucent_queue.append((polylines, color, rthick, ropacity, is_closed))
+            bx0, by0, bx1, by1 = bounds
+            if bx0 < t_min_x:
+                t_min_x = bx0
+            if by0 < t_min_y:
+                t_min_y = by0
+            if bx1 > t_max_x:
+                t_max_x = bx1
+            if by1 > t_max_y:
+                t_max_y = by1
+            if rthick > t_max_thick:
+                t_max_thick = rthick
+
     if do_merge:
+        class_groups: Dict[Any, List[int]] = defaultdict(list)
         for meta_idx, entry in enumerate(det_meta):
             class_groups[entry[0]].append(meta_idx)
 
-    # Batch-buffer all polygons per ring in C via shapely.buffer.
-    for spec in ring_specs:
-        base_offset = spec["offset"]
-        if base_offset > 0.0:
-            distances = base_offset * reveal_per_poly if has_reveal else base_offset
-            buffered = shapely.buffer(poly_array, distances, quad_segs=3, join_style="round")
-        else:
-            buffered = poly_array
+        # Fast incremental Minkowski ring chain when all objects are past birth reveal and
+        # no negative/non-monotonic offsets exist: U_{k+1} = buffer(U_k, delta) automatically
+        # unions newly touching components in C without re-running unary_union per ring.
+        sorted_specs = sorted(ring_specs, key=lambda s: s["offset"])
+        use_incremental = (not has_reveal) and extra_bridge == 0.0 and sorted_specs[0]["offset"] >= 0.0
 
-        n_dashes = spec["dashes"]
-        ring_duty = spec["duty"]
-        is_closed = n_dashes <= 0 or ring_duty >= 0.999
-        ring_thick = spec["thickness"]
-        spec_opacity = spec["opacity"]
-        spec_color = spec["color"]
+        if use_incremental:
+            # Build one base union per class once; collect per-detection bounds for phase/color lookup.
+            cls_keys = list(class_groups.keys())
+            cls_geoms = []
+            cls_det_info: List[List[Tuple[Tuple[float, float, float, float], Tuple[int, int, int], float]]] = []
+            for ck in cls_keys:
+                m_indices = class_groups[ck]
+                geoms = []
+                info = []
+                for m_idx in m_indices:
+                    _, start_i, end_i, det_color, det_t, _, bbox = det_meta[m_idx]
+                    info.append((bbox, det_color, det_t))
+                    geoms.extend(flat_polys[start_i:end_i])
+                cls_geoms.append(geoms[0] if len(geoms) == 1 else shapely.unary_union(geoms))
+                cls_det_info.append(info)
 
-        if do_merge:
-            for meta_indices in class_groups.values():
-                if len(meta_indices) == 1:
-                    _, start_i, end_i, det_color, det_t, reveal_scale, bbox = det_meta[meta_indices[0]]
-                    ring_opacity = spec_opacity * reveal_scale
-                    if ring_opacity <= 0.01:
-                        continue
-                    ring_color = (spec_color or det_color)[:3]
-                    ring_phase = (spec["phase"] + det_t * spec["speed"]) % 1.0
-                    ring_polylines: List[np.ndarray] = []
-                    for p_idx in range(start_i, end_i):
-                        for ext in _exterior_arrays(buffered[p_idx]):
-                            pts2, cum2, total_len = _canonicalize_ring(ext)
-                            if total_len > 1e-3:
-                                ring_polylines.extend(
-                                    _sample_dashes(pts2, cum2, total_len, n_dashes, ring_duty, ring_phase)
-                                )
-                    if ring_polylines:
-                        pad = int(np.ceil(base_offset * reveal_scale)) + ring_thick + 4
-                        _draw_ring_polylines(
-                            image, ring_polylines, ring_color, ring_thick,
-                            ring_opacity, is_closed, tuple(bbox), pad, small, scale,
-                        )
+            geom_arr = np.array(cls_geoms, dtype=object)
+            prev_offset = 0.0
+
+            for spec in sorted_specs:
+                delta = spec["offset"] - prev_offset
+                prev_offset = spec["offset"]
+                if delta > 0.0:
+                    geom_arr = shapely.buffer(geom_arr, delta, quad_segs=3, join_style="round")
+                    if simplify > 0.0:
+                        geom_arr = shapely.simplify(geom_arr, min(1.5, simplify), preserve_topology=False)
+
+                n_dashes = spec["dashes"]
+                ring_duty = spec["duty"]
+                is_closed = n_dashes <= 0 or ring_duty >= 0.999
+                ring_thick = spec["thickness"]
+                ring_opacity = spec["opacity"]
+                if ring_opacity <= 0.01:
                     continue
+                spec_color = spec["color"]
+                off_pad = spec["offset"]
 
-                # Same-class group with >= 2 detections: union touching buffered rings
-                # (plus optional smooth morphological closing if an explicit pixel distance was given).
-                group_geoms = []
-                group_entries = []
-                for m_idx in meta_indices:
-                    entry = det_meta[m_idx]
-                    _, start_i, end_i, det_color, det_t, reveal_scale, bbox = entry
-                    if spec_opacity * reveal_scale <= 0.01:
-                        continue
-                    for p_idx in range(start_i, end_i):
-                        g = buffered[p_idx]
-                        if g is not None and not g.is_empty:
-                            group_geoms.append(g)
-                            group_entries.append((g, det_color, det_t, reveal_scale))
+                for g, info in zip(geom_arr, cls_det_info):
+                    for comp in _geom_components(g):
+                        c_bounds = comp.bounds
+                        c_minx, c_miny, c_maxx, c_maxy = c_bounds
+                        if len(info) == 1:
+                            _, best_color, best_t = info[0]
+                        else:
+                            best_t = -1.0
+                            best_color = info[0][1]
+                            for (gx0, gy0, gx1, gy1), dcol, dt_val in info:
+                                if gx1 + off_pad < c_minx or gx0 - off_pad > c_maxx:
+                                    continue
+                                if gy1 + off_pad < c_miny or gy0 - off_pad > c_maxy:
+                                    continue
+                                if dt_val > best_t:
+                                    best_t = dt_val
+                                    best_color = dcol
+                            if best_t < 0.0:
+                                best_t = info[0][2]
 
-                if not group_geoms:
-                    continue
-
-                if extra_bridge > 0.0:
-                    half = extra_bridge * 0.5
-                    closed = shapely.buffer(
-                        shapely.unary_union(shapely.buffer(np.array(group_geoms, dtype=object), half, quad_segs=3)),
-                        -half,
-                        quad_segs=3,
-                    )
-                    unioned = closed
-                else:
-                    unioned = shapely.unary_union(group_geoms)
-
-                components = (
-                    list(unioned.geoms)
-                    if unioned.geom_type == "MultiPolygon"
-                    else ([unioned] if unioned.geom_type == "Polygon" and not unioned.is_empty else [])
-                )
-
-                for comp in components:
-                    if comp.is_empty:
-                        continue
-                    # Match contributing detections to pick stable longest-lived phase & color.
-                    c_minx, c_miny, c_maxx, c_maxy = comp.bounds
-                    best_t = -1.0
-                    best_color = group_entries[0][1]
-                    best_reveal = 1.0
-                    for g, dcol, dt_val, rscale in group_entries:
-                        gx0, gy0, gx1, gy1 = g.bounds
-                        if gx1 < c_minx or gx0 > c_maxx or gy1 < c_miny or gy0 > c_maxy:
+                        ring_color = (spec_color or best_color)[:3]
+                        ring_phase = (spec["phase"] + best_t * spec["speed"]) % 1.0
+                        ext = shapely.get_coordinates(comp.exterior).astype(np.float32)
+                        pts2, cum2, total_len = _canonicalize_ring(ext)
+                        if total_len <= 1e-3:
                             continue
-                        if dt_val > best_t:
-                            best_t = dt_val
-                            best_color = dcol
-                            best_reveal = rscale
-                    if best_t < 0.0:
-                        best_t = group_entries[0][2]
-                        best_reveal = group_entries[0][3]
+                        arcs = _sample_dashes(pts2, cum2, total_len, n_dashes, ring_duty, ring_phase)
+                        _emit_ring(arcs, ring_color, ring_thick, ring_opacity, is_closed, c_bounds)
+        else:
+            # General merge path (supports per-object birth reveal and explicit pixel bridge distance).
+            for spec in ring_specs:
+                base_offset = spec["offset"]
+                if base_offset > 0.0:
+                    distances = base_offset * reveal_per_poly if has_reveal else base_offset
+                    buffered = shapely.buffer(poly_array, distances, quad_segs=3, join_style="round")
+                else:
+                    buffered = poly_array
 
-                    ring_opacity = spec_opacity * best_reveal
-                    if ring_opacity <= 0.01:
+                n_dashes = spec["dashes"]
+                ring_duty = spec["duty"]
+                is_closed = n_dashes <= 0 or ring_duty >= 0.999
+                ring_thick = spec["thickness"]
+                spec_opacity = spec["opacity"]
+                spec_color = spec["color"]
+
+                for meta_indices in class_groups.values():
+                    group_geoms = []
+                    group_entries = []
+                    for m_idx in meta_indices:
+                        _, start_i, end_i, det_color, det_t, reveal_scale, _ = det_meta[m_idx]
+                        if spec_opacity * reveal_scale <= 0.01:
+                            continue
+                        for p_idx in range(start_i, end_i):
+                            g = buffered[p_idx]
+                            if g is not None and not g.is_empty:
+                                group_geoms.append(g)
+                                group_entries.append((g.bounds, det_color, det_t, reveal_scale))
+                    if not group_geoms:
                         continue
-                    ring_color = (spec_color or best_color)[:3]
-                    ring_phase = (spec["phase"] + best_t * spec["speed"]) % 1.0
-                    ext = shapely.get_coordinates(comp.exterior).astype(np.float32)
-                    pts2, cum2, total_len = _canonicalize_ring(ext)
-                    if total_len <= 1e-3:
-                        continue
-                    ring_polylines = _sample_dashes(pts2, cum2, total_len, n_dashes, ring_duty, ring_phase)
-                    if ring_polylines:
-                        _draw_ring_polylines(
-                            image, ring_polylines, ring_color, ring_thick,
-                            ring_opacity, is_closed, (c_minx, c_miny, c_maxx, c_maxy),
-                            ring_thick + 4, small, scale,
+
+                    if len(group_geoms) == 1:
+                        unioned = group_geoms[0]
+                    elif extra_bridge > 0.0:
+                        half = extra_bridge * 0.5
+                        unioned = shapely.buffer(
+                            shapely.unary_union(shapely.buffer(np.array(group_geoms, dtype=object), half, quad_segs=3)),
+                            -half,
+                            quad_segs=3,
                         )
-            continue
+                    else:
+                        unioned = shapely.unary_union(group_geoms)
 
-        for _, start_i, end_i, det_color, det_t, reveal_scale, bbox in det_meta:
-            ring_opacity = spec_opacity * reveal_scale
-            if ring_opacity <= 0.01:
-                continue
+                    for comp in _geom_components(unioned):
+                        c_bounds = comp.bounds
+                        c_minx, c_miny, c_maxx, c_maxy = c_bounds
+                        best_t = -1.0
+                        best_color = group_entries[0][1]
+                        best_reveal = group_entries[0][3]
+                        for (gx0, gy0, gx1, gy1), dcol, dt_val, rscale in group_entries:
+                            if gx1 < c_minx or gx0 > c_maxx or gy1 < c_miny or gy0 > c_maxy:
+                                continue
+                            if dt_val > best_t:
+                                best_t = dt_val
+                                best_color = dcol
+                                best_reveal = rscale
+                        if best_t < 0.0:
+                            best_t = group_entries[0][2]
 
-            ring_color = (spec_color or det_color)[:3]
-            ring_phase = (spec["phase"] + det_t * spec["speed"]) % 1.0
+                        ring_opacity = spec_opacity * best_reveal
+                        if ring_opacity <= 0.01:
+                            continue
+                        ring_color = (spec_color or best_color)[:3]
+                        ring_phase = (spec["phase"] + best_t * spec["speed"]) % 1.0
+                        ext = shapely.get_coordinates(comp.exterior).astype(np.float32)
+                        pts2, cum2, total_len = _canonicalize_ring(ext)
+                        if total_len <= 1e-3:
+                            continue
+                        arcs = _sample_dashes(pts2, cum2, total_len, n_dashes, ring_duty, ring_phase)
+                        _emit_ring(arcs, ring_color, ring_thick, ring_opacity, is_closed, c_bounds)
+    else:
+        for spec in ring_specs:
+            base_offset = spec["offset"]
+            if base_offset > 0.0:
+                distances = base_offset * reveal_per_poly if has_reveal else base_offset
+                buffered = shapely.buffer(poly_array, distances, quad_segs=3, join_style="round")
+            else:
+                buffered = poly_array
 
-            ring_polylines = []
-            for p_idx in range(start_i, end_i):
-                for ext in _exterior_arrays(buffered[p_idx]):
-                    pts2, cum2, total_len = _canonicalize_ring(ext)
-                    if total_len <= 1e-3:
-                        continue
-                    ring_polylines.extend(
-                        _sample_dashes(pts2, cum2, total_len, n_dashes, ring_duty, ring_phase)
-                    )
+            n_dashes = spec["dashes"]
+            ring_duty = spec["duty"]
+            is_closed = n_dashes <= 0 or ring_duty >= 0.999
+            ring_thick = spec["thickness"]
+            spec_opacity = spec["opacity"]
+            spec_color = spec["color"]
 
-            if not ring_polylines:
-                continue
+            for _, start_i, end_i, det_color, det_t, reveal_scale, _ in det_meta:
+                ring_opacity = spec_opacity * reveal_scale
+                if ring_opacity <= 0.01:
+                    continue
+                ring_color = (spec_color or det_color)[:3]
+                ring_phase = (spec["phase"] + det_t * spec["speed"]) % 1.0
+                for p_idx in range(start_i, end_i):
+                    for comp in _geom_components(buffered[p_idx]):
+                        ext = shapely.get_coordinates(comp.exterior).astype(np.float32)
+                        pts2, cum2, total_len = _canonicalize_ring(ext)
+                        if total_len <= 1e-3:
+                            continue
+                        arcs = _sample_dashes(pts2, cum2, total_len, n_dashes, ring_duty, ring_phase)
+                        _emit_ring(arcs, ring_color, ring_thick, ring_opacity, is_closed, comp.bounds)
 
-            pad = int(np.ceil(base_offset * reveal_scale)) + ring_thick + 4
-            _draw_ring_polylines(
-                image, ring_polylines, ring_color, ring_thick,
-                ring_opacity, is_closed, tuple(bbox), pad, small, scale,
-            )
+    # Composite ALL translucent rings in ONE single premultiplied SIMD ROI pass.
+    if translucent_queue:
+        pad = t_max_thick + 3
+        rx1 = max(0, int(np.floor(t_min_x)) - pad)
+        ry1 = max(0, int(np.floor(t_min_y)) - pad)
+        rx2 = min(w, int(np.ceil(t_max_x)) + pad + 1)
+        ry2 = min(h, int(np.ceil(t_max_y)) + pad + 1)
+        if rx1 < rx2 and ry1 < ry2:
+            rh, rw = ry2 - ry1, rx2 - rx1
+            premul = np.zeros((rh, rw, 3), dtype=np.uint8)
+            abuf = np.zeros((rh, rw), dtype=np.uint8)
+            offset_xy = np.array([rx1, ry1], dtype=np.int32)
+            # Draw faintest outer rings first so brighter inner rings win cleanly where they meet.
+            for polys, rcol, rthick, rop, is_closed in reversed(translucent_queue):
+                local = [p - offset_xy for p in polys]
+                pcol = (int(rcol[0] * rop), int(rcol[1] * rop), int(rcol[2] * rop))
+                cv2.polylines(premul, local, isClosed=is_closed, color=pcol, thickness=rthick, lineType=cv2.LINE_AA)
+                cv2.polylines(abuf, local, isClosed=is_closed, color=int(round(rop * 255.0)), thickness=rthick, lineType=cv2.LINE_AA)
+            inv3 = cv2.cvtColor(cv2.bitwise_not(abuf), cv2.COLOR_GRAY2RGB)
+            roi = image[ry1:ry2, rx1:rx2]
+            bg_part = cv2.multiply(roi, inv3, scale=1.0 / 255.0)
+            cv2.add(premul, bg_part, dst=roi)
 
     if small is not None:
         _composite_glow_canvas(image, small, scale, radius=glow, intensity=glow_intensity)
