@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pf.annotate.label` keeps labels inside the image bounds** (a `top_left` label on a box at `y = 0` is no longer clipped off the top) and scales text stroke thickness with image size.
 - **`pf.annotate.filled_box` and `zones` now blend inside each shape's bounding rectangle** instead of copying the full frame for every box or zone, and `filled_box` is listed in `pixelflow.annotators.__all__`.
 - **Point-only zone strategies skip allocating a Shapely `box` per detection**, avoiding unnecessary geometry work on every frame.
+- **`TimeTracker` now tracks continuous zone dwell time, stops growing `total_time` after an object disappears, and reports `since_line_crossing` on frames after a crossing.** Leaving a zone resets that zone's timer on re-entry; `get_tracker_stats(id)["total_time"]` measures up to the object's last sighting rather than the current frame; `get_detailed_stats` reports elapsed time since recorded crossings even after `detection.line_crossings` clears on later frames.
 
 ### Removed
 

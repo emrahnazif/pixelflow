@@ -85,8 +85,10 @@ print(stats["zones"])
 ```
 
 On the last frame of the video, two people are in zone 0, one who entered 3.1 s ago and one who
-entered 8.6 s ago. The time runs from the first entry: an object that leaves the zone and comes
-back is not restarted. `stats["total"]` holds every detection's `total_time` as an array.
+entered 8.6 s ago. Zone time measures continuous time inside the zone: when an object leaves a
+zone and enters it again later, its timer restarts at 0. `stats["total"]` holds every detection's
+`total_time` as an array, and `stats["since_line_crossing"]` holds the seconds elapsed since each
+tracked object crossed a line.
 
 ## Keep only objects that stayed
 

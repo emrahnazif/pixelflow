@@ -1217,6 +1217,55 @@ class TestTimer:
         dets = timer.update(self._dets([1]))
         assert dets[0].total_time == pytest.approx(0.0, abs=0.5)
 
+    def test_zone_dwell_time_resets_on_exit(self):
+        """Leaving a zone resets its dwell timer; re-entering starts from 0."""
+        timer = pf.TimeTracker(fps=10)
+
+        def make(zones):
+            d = pf.Detections()
+            d.add_detection(pf.Detection(bbox=[0, 0, 10, 10], tracker_id=1, zones=zones))
+            return d
+
+        timer.update(make(["z1"]))  # t=0.0 enter z1
+        timer.update(make(["z1"]))  # t=0.1 in z1 -> 0.1s
+        assert timer.get_detailed_stats(make(["z1"]))["zones"]["z1"] == [0.1]
+
+        timer.update(make([]))      # t=0.2 left z1 -> reset
+        assert "z1" not in timer.get_detailed_stats(make([]))["zones"]
+
+        timer.update(make(["z1"]))  # t=0.3 re-entered z1 -> 0.0s
+        assert timer.get_detailed_stats(make(["z1"]))["zones"]["z1"] == [0.0]
+
+        timer.update(make(["z1"]))  # t=0.4 -> 0.1s inside z1
+        assert timer.get_detailed_stats(make(["z1"]))["zones"]["z1"] == [0.1]
+
+    def test_total_time_stops_growing_after_object_disappears(self):
+        """get_tracker_stats reports duration up to last_seen, not current video time."""
+        timer = pf.TimeTracker(fps=10)
+        timer.update(self._dets([1]))       # t=0.0
+        timer.update(self._dets([1]))       # t=0.1
+        timer.update(self._dets([1]))       # t=0.2 (last seen)
+        # 5 more frames pass without tracker 1
+        for _ in range(5):
+            timer.update(self._dets([2]))
+        assert timer.get_tracker_stats(1)["total_time"] == 0.2
+
+    def test_since_line_crossing_persists_on_subsequent_frames(self):
+        """since_line_crossing reports elapsed seconds on frames after the crossing."""
+        timer = pf.TimeTracker(fps=10)
+        crossed = pf.Detections()
+        crossed.add_detection(pf.Detection(
+            bbox=[0, 0, 10, 10], tracker_id=1,
+            line_crossings=[{"line_id": "gate", "line_name": "Gate", "direction": "in"}],
+        ))
+        timer.update(crossed)  # t=0.0 crossed
+
+        later = self._dets([1])  # line_crossings is [] on later frames
+        timer.update(later)      # t=0.1
+        timer.update(later)      # t=0.2
+        stats = timer.get_detailed_stats(later)
+        assert stats["since_line_crossing"][("gate", "in")] == [0.2]
+
 
 # ============================================================================
 # Colors Tests
