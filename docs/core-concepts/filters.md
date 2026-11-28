@@ -112,7 +112,7 @@ outside them with `exclude=True`. It reads what `Zones` recorded, so run the zon
 
 | Filter | Keeps |
 |--------|-------|
-| `remove_duplicates(iou_threshold=0.8, keep="first")` | one detection from each group of boxes that overlap by `iou_threshold` or more |
+| `remove_duplicates(iou_threshold=0.8, keep="first", class_agnostic=True)` | one detection from each group of boxes that overlap by `iou_threshold` or more |
 | `filter_overlapping(min_overlap=0.5, target_class_ids=None)` | detections that overlap another detection by `min_overlap` or more |
 
 Overlap is measured as IoU: the area two boxes share divided by the area they cover together,
@@ -120,10 +120,20 @@ from 0 (apart) to 1 (the same box).
 
 Some models, or two models whose results you combine, give the same object twice.
 `remove_duplicates` keeps one from each group: `keep="first"`, `"last"` or
-`"highest_confidence"`.
+`"highest_confidence"`. Pass `class_agnostic=False` to deduplicate only detections with the same
+`class_id` (useful when a person and a backpack share almost the same box).
 
 `filter_overlapping` finds objects that appear together. With `target_class_ids`, it only
 counts overlaps with those classes: for example, the detections that overlap a person.
+
+## Custom conditions
+
+For anything not covered above, `filter(predicate)` takes a function of one `Detection` and
+returns a new `Detections`:
+
+```python
+high_conf_text = detections.filter(lambda d: d.text is not None and len(d.text) >= 4)
+```
 
 ## Tracked objects
 

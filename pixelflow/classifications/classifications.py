@@ -325,18 +325,9 @@ class Classifications:
         """
         return [c.to_dict() for c in self.classifications]
 
-    def to_json(self) -> str:
-        """
-        Convert all classifications to a JSON string.
-
-        Returns:
-            str: JSON array of the candidate answers, indented to match `Detections`.
-
-        Example:
-            >>> with open("classifications.json", "w") as f:
-            ...     f.write(result.to_json())
-        """
-        return json.dumps(self.to_dict(), indent=4)
+    def to_json(self, indent: Optional[int] = 4) -> str:
+        """Serialize all classifications to a JSON string. Pass `indent=None` for compact output."""
+        return json.dumps(self.to_dict(), indent=indent)
 
     @classmethod
     def from_dict(cls, items: List[Dict[str, Any]]) -> "Classifications":

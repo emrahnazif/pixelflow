@@ -692,11 +692,17 @@ def filter_tracked_objects(self, require_tracker_id: bool = True) -> 'Detections
     return filtered_detections
 
 
-def remove_duplicates(self, iou_threshold: float = 0.8, keep: str = 'first') -> 'Detections':
+def remove_duplicates(
+    self,
+    iou_threshold: float = 0.8,
+    keep: str = 'first',
+    class_agnostic: bool = True,
+) -> 'Detections':
     """Remove duplicate or overlapping detections with IoU >= `iou_threshold`.
 
     `keep` picks which detection survives each overlapping group:
     `'first'`, `'last'`, or `'highest_confidence'` (treating `None` as 0.0).
+    Set `class_agnostic=False` to suppress overlaps only within the same `class_id`.
     """
     if keep not in ('first', 'last', 'highest_confidence'):
         raise ValueError("keep must be 'first', 'last', or 'highest_confidence'")
@@ -708,6 +714,7 @@ def remove_duplicates(self, iou_threshold: float = 0.8, keep: str = 'first') -> 
 
     boxes = np.array([self.detections[i].bbox for i in valid_indices], dtype=np.float64)
     iou_matrix = box_iou_batch(boxes, boxes)
+    class_ids = [self.detections[i].class_id for i in valid_indices]
 
     n = len(valid_indices)
     processed = np.zeros(n, dtype=bool)
@@ -716,7 +723,17 @@ def remove_duplicates(self, iou_threshold: float = 0.8, keep: str = 'first') -> 
         if processed[pos_i]:
             continue
 
-        matches = np.flatnonzero((iou_matrix[pos_i, pos_i + 1:] >= iou_threshold) & ~processed[pos_i + 1:])
+        candidates = (iou_matrix[pos_i, pos_i + 1:] >= iou_threshold) & ~processed[pos_i + 1:]
+        if not class_agnostic:
+            cid_i = class_ids[pos_i]
+            same_class = np.fromiter(
+                (class_ids[p] == cid_i for p in range(pos_i + 1, n)),
+                dtype=bool,
+                count=n - pos_i - 1,
+            )
+            candidates &= same_class
+
+        matches = np.flatnonzero(candidates)
         group_positions = [pos_i] + [pos_i + 1 + int(m) for m in matches]
 
         if keep == 'first':

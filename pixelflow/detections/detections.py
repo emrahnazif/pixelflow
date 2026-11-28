@@ -20,7 +20,7 @@ from pixelflow.validators import (validate_bbox,
                                   round_to_decimal)
 from pixelflow.masks import mask_to_polygon, simplify_polygon
 from pixelflow.serialization import constructor_fields, own
-from typing import (List,
+from typing import (Callable, Iterable, List,
                     Iterator, Optional, Union, Any, Dict)
 
 __all__ = ["KeyPoint", "Detection", "Detections"]
@@ -827,8 +827,11 @@ class Detections:
         - Compatible with all major ML framework outputs through converter functions
     """
     
-    def __init__(self):
+    def __init__(self, detections: Optional[Iterable[Detection]] = None):
         self.detections: List[Detection] = []
+        if detections is not None:
+            for detection in detections:
+                self.add_detection(detection)
 
     def add_detection(self, detection: Detection) -> None:
         """
@@ -936,6 +939,74 @@ class Detections:
             return subset
         return self.detections[index]
 
+    def __add__(self, other: "Detections") -> "Detections":
+        """Return a new `Detections` combining this collection and `other`."""
+        if not isinstance(other, Detections):
+            return NotImplemented
+        return self.__class__.merge((self, other))
+
+    @classmethod
+    def merge(cls, collections: Iterable["Detections"]) -> "Detections":
+        """Combine multiple `Detections` collections into one new collection.
+
+        Copies each detection with `share_masks=True` so originals stay independent.
+        """
+        merged = cls()
+        for collection in collections:
+            if not isinstance(collection, Detections):
+                raise TypeError(f"Expected Detections, got {type(collection).__name__}")
+            for detection in collection.detections:
+                merged.add_detection(detection.copy(share_masks=True))
+        return merged
+
+    def filter(self, predicate: Callable[[Detection], bool]) -> "Detections":
+        """Return a new `Detections` keeping items for which `predicate(detection)` is truthy."""
+        filtered = self.__class__()
+        for detection in self.detections:
+            if predicate(detection):
+                filtered.add_detection(detection.copy(share_masks=True))
+        return filtered
+
+    @property
+    def xyxy(self) -> np.ndarray:
+        """Bounding boxes as a `(N, 4)` float64 NumPy array in `[x1, y1, x2, y2]` format."""
+        if not self.detections:
+            return np.empty((0, 4), dtype=np.float64)
+        return np.array(
+            [d.bbox if d.bbox is not None else [np.nan, np.nan, np.nan, np.nan] for d in self.detections],
+            dtype=np.float64,
+        )
+
+    @property
+    def confidences(self) -> np.ndarray:
+        """Confidence scores as a `(N,)` float64 NumPy array (`np.nan` where `None`)."""
+        if not self.detections:
+            return np.empty((0,), dtype=np.float64)
+        return np.array(
+            [np.nan if d.confidence is None else d.confidence for d in self.detections],
+            dtype=np.float64,
+        )
+
+    @property
+    def class_ids(self) -> np.ndarray:
+        """Class IDs as a `(N,)` NumPy array (`int64` when all are ints, otherwise `object`)."""
+        if not self.detections:
+            return np.empty((0,), dtype=np.int64)
+        values = [d.class_id for d in self.detections]
+        if all(isinstance(v, (int, np.integer)) and not isinstance(v, bool) for v in values):
+            return np.array(values, dtype=np.int64)
+        return np.array(values, dtype=object)
+
+    @property
+    def tracker_ids(self) -> np.ndarray:
+        """Tracker IDs as a `(N,)` NumPy array (`int64` when all are ints, otherwise `object`)."""
+        if not self.detections:
+            return np.empty((0,), dtype=np.int64)
+        values = [d.tracker_id for d in self.detections]
+        if all(isinstance(v, (int, np.integer)) and not isinstance(v, bool) for v in values):
+            return np.array(values, dtype=np.int64)
+        return np.array(values, dtype=object)
+
 
     def simplify(self, tolerance: float = 2.0, preserve_topology: bool = True) -> 'Detections':
         """
@@ -1029,79 +1100,20 @@ class Detections:
             detection.masks_to_segments(tolerance=tolerance, keep_masks=keep_masks)
         return self
 
-    def copy(self) -> "Detections":
+    def copy(self, share_masks: bool = False) -> "Detections":
+        """Create an independent copy of this collection.
+
+        Pass `share_masks=True` to keep references to raster mask arrays while copying all other fields.
         """
-        Create a deep copy of all detections in the collection.
-
-        Creates a new Detections container with deep copies of all Detection objects,
-        ensuring complete independence from the original collection. Enables safe
-        immutable operations and transform workflows without modifying original data.
-
-        Returns:
-            Detections: New detections container with copied detection objects.
-
-        Example:
-            >>> import pixelflow as pf
-            >>>
-            >>> # Create and copy detections
-            >>> detections = model.predict(image)
-            >>> copied = detections.copy()
-            >>>
-            >>> # Modifications don't affect original
-            >>> copied[0].bbox[0] = 150
-            >>> print(detections[0].bbox[0])  # Original unchanged
-            >>> print(copied[0].bbox[0])      # 150 - modified
-            >>>
-            >>> # Use in immutable transform workflows
-            >>> transformed = detections.copy()
-            >>> for detection in transformed:
-            ...     detection.bbox = transform_bbox(detection.bbox)
-            >>>
-            >>> # Chain with filters
-            >>> filtered = detections.copy().filter_by_confidence(0.7)
-
-        Notes:
-            - All Detection objects are deep copied using Detection.copy()
-            - Completely independent from original collection
-            - Safe for concurrent operations and immutable patterns
-            - Useful for transform operations that modify detection data
-        """
-        new_detections = Detections()
+        new_detections = self.__class__()
         for detection in self.detections:
-            new_detections.add_detection(detection.copy())
+            new_detections.add_detection(detection.copy(share_masks=share_masks))
         return new_detections
 
-    def to_json(self) -> str:
-        """
-        Convert all detections to JSON string format for export and storage.
-        
-        Transforms the entire detection collection into a formatted JSON string
-        suitable for file export, API responses, and data interchange workflows.
-        
-        Returns:
-            str: JSON string representation of all detections with proper indentation
-                and formatting for readability.
-        
-        Example:
-            >>> import pixelflow as pf
-            >>> 
-            >>> # Export to JSON string
-            >>> json_data = detections.to_json()
-            >>> 
-            >>> # Save to file
-            >>> with open("detections.json", "w") as f:
-            ...     f.write(json_data)
-            >>> 
-            >>> # API response format
-            >>> response_data = {"detections": json.loads(detections.to_json())}
-        
-        Notes:
-            - Uses 4-space indentation for readability
-            - Keypoints are recursively converted to dictionaries
-            - Compatible with standard JSON parsing libraries
-        """
+    def to_json(self, indent: Optional[int] = 4) -> str:
+        """Serialize all detections to a JSON string. Pass `indent=None` for compact output."""
         detections_dict = [detection.to_dict() for detection in self.detections]
-        return json.dumps(detections_dict, indent=4)
+        return json.dumps(detections_dict, indent=indent)
 
     def to_dict(self) -> List[Dict[str, Any]]:
         """

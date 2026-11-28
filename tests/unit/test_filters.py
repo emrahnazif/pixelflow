@@ -387,6 +387,20 @@ class TestDuplicateFilters:
         best = dets.remove_duplicates(iou_threshold=0.5, keep='highest_confidence')
         assert [d.confidence for d in best] == [0.95, 0.8]
 
+    def test_remove_duplicates_class_aware(self):
+        """class_agnostic=False deduplicates only within the same class_id."""
+        dets = pf.Detections([
+            pf.Detection(bbox=[0, 0, 100, 100], confidence=0.9, class_id=0),
+            pf.Detection(bbox=[2, 2, 102, 102], confidence=0.8, class_id=1),
+            pf.Detection(bbox=[4, 4, 104, 104], confidence=0.7, class_id=0),
+        ])
+
+        agnostic = dets.remove_duplicates(iou_threshold=0.5, class_agnostic=True)
+        assert len(agnostic) == 1
+
+        per_class = dets.remove_duplicates(iou_threshold=0.5, class_agnostic=False)
+        assert [(d.class_id, d.confidence) for d in per_class] == [(0, 0.9), (1, 0.8)]
+
     def test_filter_overlapping_with_target_class_ids(self):
         """filter_overlapping keeps detections overlapping target_class_ids above min_overlap."""
         dets = pf.Detections()

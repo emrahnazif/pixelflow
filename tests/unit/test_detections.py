@@ -691,3 +691,88 @@ class TestFromDict:
         assert sorted(restored[0].segments) == [[20.0, 10.0], [20.0, 40.0], [70.0, 10.0], [70.0, 40.0]]
         assert len(restored.filter_by_confidence(0.5)) == 1
 
+
+class TestDetectionsErgonomics:
+    """Tests for constructor, merge/+, predicate filter, compact JSON, copy(share_masks), and array properties."""
+
+    def test_constructor_accepts_iterable_and_validates(self):
+        d1 = pf.Detection(bbox=[0, 0, 10, 10], class_id=0, confidence=0.9)
+        d_invalid = pf.Detection(bbox=[10, 10, 10, 20], class_id=1)  # zero width -> bbox None
+        d2 = pf.Detection(bbox=[20, 20, 40, 40], class_id=2, confidence=0.8)
+
+        dets = pf.Detections(d for d in (d1, d_invalid, d2))
+        assert len(dets) == 2
+        assert [d.class_id for d in dets] == [0, 2]
+
+    def test_add_and_merge_combine_independently(self):
+        a = pf.Detections([pf.Detection(bbox=[0, 0, 10, 10], class_id=0)])
+        b = pf.Detections([pf.Detection(bbox=[20, 20, 30, 30], class_id=1)])
+        c = pf.Detections([pf.Detection(bbox=[40, 40, 50, 50], class_id=2)])
+
+        combined = a + b
+        assert [d.class_id for d in combined] == [0, 1]
+        combined[0].bbox[0] = 5.0
+        assert a[0].bbox[0] == 0.0
+
+        merged = pf.Detections.merge([a, b, c])
+        assert [d.class_id for d in merged] == [0, 1, 2]
+
+        with pytest.raises(TypeError):
+            _ = a + [pf.Detection(bbox=[0, 0, 5, 5])]
+        with pytest.raises(TypeError):
+            pf.Detections.merge([a, "not_detections"])
+
+    def test_predicate_filter(self):
+        dets = pf.Detections([
+            pf.Detection(bbox=[0, 0, 10, 10], text="STOP"),
+            pf.Detection(bbox=[10, 10, 20, 20], text="go"),
+            pf.Detection(bbox=[20, 20, 30, 30]),
+        ])
+        out = dets.filter(lambda d: d.text is not None and d.text.isupper())
+        assert [d.text for d in out] == ["STOP"]
+        out[0].bbox[0] = 3.0
+        assert dets[0].bbox[0] == 0.0
+
+    def test_copy_share_masks(self):
+        mask = np.ones((8, 8), dtype=bool)
+        dets = pf.Detections([pf.Detection(bbox=[0, 0, 8, 8], masks=[mask])])
+
+        deep = dets.copy()
+        assert deep[0].masks[0] is not mask
+
+        shared = dets.copy(share_masks=True)
+        assert shared[0].masks[0] is mask
+        shared[0].bbox[0] = 1.0
+        assert dets[0].bbox[0] == 0.0
+
+    def test_to_json_indent(self):
+        dets = pf.Detections([pf.Detection(bbox=[1, 2, 3, 4], class_name="car")])
+        pretty = dets.to_json()
+        compact = dets.to_json(indent=None)
+        assert "\n" in pretty
+        assert "\n" not in compact
+        assert pf.Detections.from_json(compact).to_dict() == dets.to_dict()
+
+    def test_vectorized_array_properties(self):
+        empty = pf.Detections()
+        assert empty.xyxy.shape == (0, 4) and empty.xyxy.dtype == np.float64
+        assert empty.confidences.shape == (0,) and empty.confidences.dtype == np.float64
+        assert empty.class_ids.shape == (0,) and empty.class_ids.dtype == np.int64
+        assert empty.tracker_ids.shape == (0,) and empty.tracker_ids.dtype == np.int64
+
+        dets = pf.Detections([
+            pf.Detection(bbox=[1, 2, 3, 4], confidence=0.9, class_id=0, tracker_id=10),
+            pf.Detection(bbox=[5, 6, 7, 8], confidence=None, class_id=2, tracker_id=20),
+        ])
+        np.testing.assert_allclose(dets.xyxy, [[1, 2, 3, 4], [5, 6, 7, 8]])
+        assert dets.confidences[0] == 0.9 and np.isnan(dets.confidences[1])
+        assert dets.class_ids.dtype == np.int64 and dets.class_ids.tolist() == [0, 2]
+        assert dets.tracker_ids.dtype == np.int64 and dets.tracker_ids.tolist() == [10, 20]
+
+        mixed = pf.Detections([
+            pf.Detection(bbox=[1, 2, 3, 4], class_id="person", tracker_id=None),
+            pf.Detection(bbox=[5, 6, 7, 8], class_id=None, tracker_id=5),
+        ])
+        assert mixed.class_ids.dtype == object and mixed.class_ids.tolist() == ["person", None]
+        assert mixed.tracker_ids.dtype == object and mixed.tracker_ids.tolist() == [None, 5]
+

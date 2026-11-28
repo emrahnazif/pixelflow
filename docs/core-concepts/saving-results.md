@@ -39,13 +39,13 @@ line crossings and times.
 
 | Write | Read | Gives |
 |-------|------|-------|
-| `detections.to_json()` | `pf.Detections.from_json(text)` | a JSON string, indented for reading |
+| `detections.to_json(indent=4)` | `pf.Detections.from_json(text)` | a JSON string (`indent=None` for compact output) |
 | `detections.to_dict()` | `pf.Detections.from_dict(items)` | a list of dictionaries, one per detection |
 
-Use `to_dict()` when the result goes somewhere that takes Python data: a web framework that
-writes the JSON response itself, a database driver, or a pandas `DataFrame`. Its values are plain
-Python types (no NumPy numbers), so `json.dumps(detections.to_dict())` always works, and gives
-compact JSON without the indentation of `to_json()`.
+Use `to_json(indent=None)` for compact single-line JSON (smaller payloads and JSONL logs), or
+`to_dict()` when the result goes somewhere that takes Python data: a web framework that writes
+the JSON response itself, a database driver, or a pandas `DataFrame`. Its values are plain Python
+types (no NumPy numbers), so `json.dumps(detections.to_dict())` always works.
 
 Each dictionary has every field of a [detection](/docs/core-concepts/detections.md), with
 `None` for the empty ones, so every record has the same keys:

@@ -106,29 +106,33 @@ default 1.5) to trade outline detail for fewer points.
 
 - `len(detections)` is the number of objects. An empty `Detections` is false, so
   `if not detections:` checks for "nothing found".
-- `for detection in detections:` goes through them, and `detections[0]` gets one by position.
-- Filters return a new `Detections` and leave the original as it is, so they chain:
-  `detections.filter_by_confidence(0.5).filter_by_class_id(0)`. See
+- `for detection in detections:` goes through them, `detections[0]` gets one by position, and
+  `detections[:5]` returns a new `Detections` slice.
+- `detections_a + detections_b` and `pf.Detections.merge([a, b, c])` combine collections into a
+  new `Detections` without modifying the originals.
+- `detections.filter(lambda d: d.text and "STOP" in d.text)` keeps detections matching any
+  custom check, and chains with every built-in filter. See
   [Filters](/docs/core-concepts/filters.md).
-- `detections.copy()` returns an independent copy, for when you are about to change detections
-  in place and still need the originals.
+- `detections.xyxy`, `detections.confidences`, `detections.class_ids` and
+  `detections.tracker_ids` expose all boxes, scores and IDs as NumPy arrays for math or model
+  interchange.
+- `detections.copy()` returns an independent copy (pass `share_masks=True` when you only change
+  non-mask fields and want to avoid duplicating full-frame mask arrays).
 - `to_dict()` and `to_json()` turn the detections into plain data. See
   [Saving results](/docs/core-concepts/saving-results.md).
 
 ## Make detections yourself
 
-When your model has no converter, build the detections from your own values:
+When your model has no converter, build a `Detections` directly from a list of `Detection`
+objects (or add them one at a time with `add_detection`):
 
 ```python
 import pixelflow as pf
 
-detections = pf.Detections()
-detections.add_detection(
-    pf.Detection(bbox=[120, 80, 260, 400], class_id=0, class_name="person", confidence=0.91)
-)
-detections.add_detection(
-    pf.Detection(bbox=[300, 50, 300, 90], class_name="person")
-)
+detections = pf.Detections([
+    pf.Detection(bbox=[120, 80, 260, 400], class_id=0, class_name="person", confidence=0.91),
+    pf.Detection(bbox=[300, 50, 300, 90], class_name="person"),
+])
 print(len(detections))
 ```
 

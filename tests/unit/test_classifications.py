@@ -470,6 +470,9 @@ class TestFromDict:
 
         assert pf.Classifications.from_json(result.to_json()).to_dict() == result.to_dict()
         assert pf.Classifications.from_json(result.to_json().encode()).to_dict() == result.to_dict()
+        compact = result.to_json(indent=None)
+        assert "\n" not in compact
+        assert pf.Classifications.from_json(compact).to_dict() == result.to_dict()
 
     def test_collection_identifiers_are_not_part_of_to_dict(self):
         """Documented: only the rows are written, so only the rows come back."""
