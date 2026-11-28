@@ -37,6 +37,10 @@ Last verified against `main` (1002 passed / 2 skipped in ~2.1s via `.venv/bin/py
    - Uniform exceptions: `FileNotFoundError`, `IsADirectoryError`, `ValueError` (bad data/codec/rate), `TypeError`, `OSError`. Never `RuntimeError`.
 7. **Serialization round-trip** (`pixelflow/serialization.py`):
    - `from_dict` uses `inspect.signature(cls)` (`constructor_fields`) + `own()` container copying. Adding a param to `__init__` and `to_dict()` keeps serialization in sync automatically.
+8. **Contract-only docstrings**:
+   - Public functions, methods, and classes use 1–4 lines max: line 1 is an imperative summary; lines 2–4 only state non-obvious side effects (`in place`), units/conventions (`>1 brightens`, `XYXY`), or subtle defaults/errors.
+   - No `Example:`/`Examples:`, `Notes:`, `See Also:`, or boilerplate `Args:`/`Returns:`/`Raises:` blocks in code — rich examples and explanations live in `docs/`.
+   - Private helpers (`_foo`), trivial dunders, and obvious `@property`s have no docstrings; module docstrings are 0–1 line (only when stating an architectural boundary like `media.py`). Use `Literal[...]` type hints to document accepted string options.
 
 ---
 
