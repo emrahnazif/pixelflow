@@ -533,3 +533,84 @@ class TestCompositionAndEdges:
     def test_tiny_image_does_not_raise(self):
         pf.annotate.box(canvas(10, 10), detections([[1, 1, 8, 8]]))
 
+
+# ============================================================================
+# Stage 1.5A: TrueType font engine, pills, frosted glass, and smart layout
+# ============================================================================
+
+class TestTypographyAndLabelStudio:
+
+    def test_all_bundled_fonts_and_hershey_render(self):
+        dets = detections([BOX], labels=["person"])
+        assert set(pf.annotate.AVAILABLE_FONTS) == {
+            "sans", "mono", "condensed", "cyber", "playful", "pixel", "comic",
+        }
+        for font_name in (*pf.annotate.AVAILABLE_FONTS, "hershey"):
+            base = canvas()
+            out = pf.annotate.label(base.copy(), dets, texts=["Person #1: 0.94"], font=font_name)
+            assert marked(base, out) > 0
+
+    def test_custom_ttf_path_and_missing_font_error(self):
+        from pathlib import Path
+        ttf = Path(pf.annotate.__file__).resolve().parent / "fonts" / "mono.ttf"
+        dets = detections([BOX], labels=["car"])
+        out_path = pf.annotate.label(canvas(), dets, texts=["car"], font=ttf, font_size=16)
+        out_name = pf.annotate.label(canvas(), dets, texts=["car"], font="mono", font_size=16)
+        assert marked(canvas(), out_path) > 0
+        assert out_path.shape == out_name.shape
+
+        with pytest.raises(FileNotFoundError):
+            pf.annotate.label(canvas(), dets, texts=["car"], font="/nonexistent/font.ttf")
+
+    def test_unicode_turkish_renders_distinct_glyphs(self):
+        dets = detections([BOX])
+        img_tr = pf.annotate.label(canvas(), dets, texts=["İstanbul ğüşöçıİ"], font="sans", font_size=18)
+        img_q = pf.annotate.label(canvas(), dets, texts=["?stanbul ???????"], font="sans", font_size=18)
+        assert not np.array_equal(img_tr, img_q)
+
+    def test_auto_contrast_text_color(self):
+        dets = detections([BOX])
+        # Bright yellow background should pick dark text, not white
+        bright = pf.annotate.label(canvas(), dets, texts=["HI"], bg_color=(255, 255, 100), border_radius=0)
+        assert np.any((bright[:, :, 0] < 80) & (bright[:, :, 1] < 80) & (bright[:, :, 2] < 80))
+        # Dark navy background should pick bright white text
+        dark = pf.annotate.label(canvas(), dets, texts=["HI"], bg_color=(10, 15, 40), border_radius=0)
+        assert np.any((dark[:, :, 0] > 200) & (dark[:, :, 1] > 200) & (dark[:, :, 2] > 200))
+
+    def test_frosted_glass_and_bg_opacity(self):
+        rng = np.random.default_rng(7)
+        textured = rng.integers(0, 255, (240, 320, 3), dtype=np.uint8)
+        dets = detections([BOX])
+        frosted = pf.annotate.label(textured.copy(), dets, texts=["glass"], blur_bg=True, border_radius=8)
+        solid = pf.annotate.label(textured.copy(), dets, texts=["glass"], bg_opacity=1.0, border_radius=8)
+        assert not np.array_equal(frosted, textured)
+        assert not np.array_equal(frosted, solid)
+
+    def test_smart_position_separates_overlapping_labels(self):
+        # Two identical boxes would stack labels identically when smart_position=False
+        dets = detections([[100, 100, 180, 180], [100, 100, 180, 180]])
+        stacked = pf.annotate.label(
+            canvas(), dets, texts=["label A", "label B"],
+            colors=[(255, 0, 0), (0, 255, 0)], color_by="instance",
+            smart_position=False, border_radius=0,
+        )
+        smart = pf.annotate.label(
+            canvas(), dets, texts=["label A", "label B"],
+            colors=[(255, 0, 0), (0, 255, 0)], color_by="instance",
+            smart_position=True, border_radius=0,
+        )
+        # With smart_position=True, both red and green pills remain visible instead of green overwriting red
+        red_stacked = int(np.sum((stacked[:, :, 0] == 255) & (stacked[:, :, 1] == 0) & (stacked[:, :, 2] == 0)))
+        red_smart = int(np.sum((smart[:, :, 0] == 255) & (smart[:, :, 1] == 0) & (smart[:, :, 2] == 0)))
+        assert red_smart > red_stacked
+
+    def test_sprite_cache_hits_on_repeated_text(self):
+        from pixelflow.annotators._text import _render_line_sprite
+        _render_line_sprite.cache_clear()
+        dets = detections([BOX])
+        pf.annotate.label(canvas(), dets, texts=["cached-label-42"], font="mono", font_size=16)
+        hits_before = _render_line_sprite.cache_info().hits
+        pf.annotate.label(canvas(), dets, texts=["cached-label-42"], font="mono", font_size=16)
+        assert _render_line_sprite.cache_info().hits > hits_before
+
+

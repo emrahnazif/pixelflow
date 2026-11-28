@@ -93,3 +93,4 @@ packages = [
 # Provenance of the tracker ported from roboflow/trackers (LICENSE and NOTICE ship in dist-info).
 "pixelflow.tracker" = ["UPSTREAM.md"]
 "pixelflow.docs" = ["**/*.md", "llms.txt"]
+"pixelflow.annotators" = ["fonts/*.ttf", "fonts/OFL.txt"]

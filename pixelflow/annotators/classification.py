@@ -3,22 +3,32 @@ from typing import TYPE_CHECKING, Literal, Optional, Tuple, Union
 if TYPE_CHECKING:
     from ..classifications import Classifications
 
-import cv2
 import numpy as np
 
 from ..colors import _get_color_for_prediction
+from ._text import (
+    FontSpec,
+    _auto_text_color,
+    _draw_lines,
+    _draw_pill,
+    _is_hershey,
+    _measure_lines,
+    _resolve_font_size,
+)
 from .utils import _caption_with_score, _get_adaptive_params
 
 
 def classification(
     image: np.ndarray,
-    classifications: 'Classifications',
+    classifications: "Classifications",
     top_k: int = 1,
-    position: Literal['top_left', 'top_right', 'bottom_left', 'bottom_right'] = 'top_left',
+    position: Literal["top_left", "top_right", "bottom_left", "bottom_right"] = "top_left",
     font_scale: Optional[float] = None,
-    text_color: Union[tuple, str] = (255, 255, 255),
+    text_color: Optional[Tuple[int, int, int]] = None,
     bg_color: Optional[tuple] = None,
     padding: Optional[int] = None,
+    font: FontSpec = "sans",
+    font_size: Optional[int] = None,
 ) -> np.ndarray:
     """Draw the top-k classifications as a corner panel in-place and return `image`.
 
@@ -29,55 +39,54 @@ def classification(
         return image
 
     params = _get_adaptive_params(image)
-    if font_scale is None:
-        font_scale = params['font_scale']
+    resolved_scale = params["font_scale"] if font_scale is None else font_scale
     if padding is None:
-        padding = params['padding']
-    font = cv2.FONT_HERSHEY_SIMPLEX
-    font_thickness = params['font_thickness']
+        padding = params["padding"]
+    hershey_thickness = params["font_thickness"]
+    resolved_size = _resolve_font_size(image, font, font_size=font_size, font_scale=font_scale)
+    use_hershey = _is_hershey(font)
 
-    # Measure every row first: the panel is one block, so its width is set by the
-    # widest line rather than by each row independently.
     entries, widths, heights = [], [], []
     for row in rows:
         caption = row.class_name or (str(row.class_id) if row.class_id is not None else None)
         text = _caption_with_score(caption, row.confidence)
-        (width, height), _ = cv2.getTextSize(text, font, font_scale, font_thickness)
-        entries.append((text, row))
-        widths.append(width)
-        heights.append(height)
+        w, h, items = _measure_lines(
+            [text],
+            font=font,
+            font_size=resolved_size,
+            hershey_scale=resolved_scale,
+            hershey_thickness=hershey_thickness,
+        )
+        entries.append((text, row, items))
+        widths.append(w)
+        heights.append(h)
 
-    # One height for every row. Measuring each row's own baseline left the text
-    # jittering up and down inside a panel whose rows are all the same height.
     text_height = max(heights)
-    row_height = text_height + 2 * padding
+    pad_y = padding if use_hershey else max(2, padding // 2)
+    row_height = text_height + 2 * pad_y
     panel_width = max(widths) + 2 * padding
     panel_height = row_height * len(entries)
 
     image_height, image_width = image.shape[:2]
-    margin = params['margin']
-    x = margin if 'left' in position else image_width - panel_width - margin
-    y = margin if position.startswith('top') else image_height - panel_height - margin
+    margin = params["margin"]
+    x = margin if "left" in position else image_width - panel_width - margin
+    y = margin if position.startswith("top") else image_height - panel_height - margin
     x, y = max(0, x), max(0, y)
 
-    for index, (text, row) in enumerate(entries):
+    for index, (text, row, items) in enumerate(entries):
         row_top = y + index * row_height
-        cv2.rectangle(
+        row_bg = bg_color if bg_color is not None else _get_color_for_prediction(row)
+        row_fg = _auto_text_color(row_bg) if text_color is None else text_color
+        _draw_pill(image, x, row_top, panel_width, row_height, bg_color=row_bg)
+        _draw_lines(
             image,
-            (x, row_top),
-            (x + panel_width, row_top + row_height),
-            bg_color if bg_color is not None else _get_color_for_prediction(row),
-            -1
-        )
-        cv2.putText(
-            image,
-            text,
-            (x + padding, row_top + padding + text_height),
-            font,
-            font_scale,
-            text_color,
-            font_thickness,
-            cv2.LINE_AA
+            [text],
+            items,
+            x + padding,
+            row_top + pad_y,
+            color=row_fg,
+            hershey_scale=resolved_scale,
+            hershey_thickness=hershey_thickness,
         )
 
     return image

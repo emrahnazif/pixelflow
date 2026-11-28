@@ -55,7 +55,27 @@ or `"bottom_right"` (`"center_left"` and `"center_right"` are also accepted as a
 labels sit just above the box and bottom labels just below it.
 
 Labels are clamped inside the image edges so a top label on a box at `y = 0` stays readable
-instead of being cut off.
+instead of being cut off. Set `smart_position=True` in dense scenes so labels try alternate
+box anchors and small vertical nudges to avoid overlapping already-placed labels.
+
+## Fonts and pill styles
+
+`font` accepts any of the seven bundled Unicode fonts in `pf.annotate.AVAILABLE_FONTS` —
+`"sans"` (default, Inter), `"mono"` (JetBrains Mono), `"condensed"` (Barlow Condensed),
+`"cyber"` (Oxanium), `"playful"` (Fredoka), `"pixel"` (Press Start 2P), and `"comic"`
+(Bangers) — as well as a path to any `.ttf` or `.otf` file, or `"hershey"` for OpenCV's
+legacy stroke font.
+
+```python
+image = pf.annotate.label(
+    image,
+    detections,
+    font="mono",
+    border_radius=6,
+    blur_bg=True,
+    smart_position=True,
+)
+```
 
 ## Parameters
 
@@ -65,14 +85,20 @@ instead of being cut off.
 | `detections` | | the `Detections` to label |
 | `texts` | `None` | what each label says (see above) |
 | `position` | `"top_left"` | where the label goes against the box |
-| `font_scale` | from the image size | text size: 0.94 on a 1920×1280 image |
-| `padding` | `6` | pixels between the text and the edge of its background |
+| `font_scale` | from the image size | legacy text scale (ignored when `font_size` is set) |
+| `padding` | `6` | horizontal pixels between the text and the pill edge |
 | `line_spacing` | `2` | extra pixels between lines |
 | `bg_color` | from `colors`/`palette` | one RGB color for every label's background |
-| `text_color` | `(255, 255, 255)` | RGB color of the text |
+| `text_color` | `None` | RGB color of the text; `None` picks dark or white from `bg_color` luminance |
 | `colors` | `None` | custom list of RGB colors to match `box` or `mask` |
 | `palette` | `"default"` | `"default"`, `"vibrant"` or `"pastel"` (ignored if `colors` or `bg_color` is set) |
 | `color_by` | `"class"` | `"class"`, `"track"` or `"instance"` (ignored if `bg_color` is set) |
+| `font` | `"sans"` | built-in font name, `"hershey"`, or path to a `.ttf`/`.otf` file |
+| `font_size` | from the image size | text height in pixels |
+| `border_radius` | `4` | corner radius in pixels (`0` for sharp corners) |
+| `bg_opacity` | `1.0` (`0.55` with `blur_bg`) | background opacity in `[0.0, 1.0]` |
+| `blur_bg` | `False` | frosted-glass blur behind each label pill |
+| `smart_position` | `False` | avoid overlapping already-placed labels |
 
 When `bg_color` is left as `None`, the background follows the same `colors`, `palette` and
 `color_by` rules as [box](/docs/visualization/box.md) and the other annotators.

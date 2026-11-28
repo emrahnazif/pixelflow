@@ -60,7 +60,7 @@ Last verified against `main` (1002 passed / 2 skipped in ~2.1s via `.venv/bin/py
 | `masks.py` | Mask geometry & shifting | `mask_to_polygon`, `simplify_polygon` (OpenCV), `shift_masks` (handles negative offsets & clipping). |
 | `media.py` | Image/video/camera I/O & display | `VideoReader` (`stride`, `start`, `rate`, `read_frame`, `timestamps`, `frame_number`, `frame_time`), `CameraStream`, `VideoWriter`, `read_image`, `save_image`, `encode_image`, `read_video`, `display_image`, `display_video`, `close_display`, `to_pil`, `from_pil`. |
 | `colors.py` | Color palettes & assignment | `DEFAULT_PALETTE`, `VIBRANT_PALETTE`, `PASTEL_PALETTE`, `PALETTES`, `_get_color_for_prediction(..., color_by='class'|'track'|'instance', index=0)`, `_color_for_id` (golden-ratio HSV via CRC32). |
-| `annotators/` | Functional in-place drawing (`pf.annotate.*`) | Exported: `anchors`, `box`, `classification`, `filled_box`, `label`, `mask`, `keypoint`, `keypoint_skeleton`, `blur`, `pixelate`, `oval`, `polygon`, `zones`, `crossing`, `crossings` (`**kwargs` forwarded). All detection annotators accept `color_by`. Shared helpers in `utils.py` (`_get_adaptive_params`, `_meets_confidence`, `_caption_with_score`). |
+| `annotators/` | Functional in-place drawing (`pf.annotate.*`) | Exported: `AVAILABLE_FONTS`, `anchors`, `box`, `classification`, `filled_box`, `label`, `mask`, `keypoint`, `keypoint_skeleton`, `blur`, `pixelate`, `oval`, `polygon`, `zones`, `crossing`, `crossings` (`**kwargs` forwarded). All detection annotators accept `color_by`. Shared cached TrueType Unicode sprite & ROI pill engine in `_text.py` (7 bundled SIL OFL 1.1 fonts in `fonts/` + custom `.ttf`/`.otf` + `'hershey'`). Shared helpers in `utils.py`. |
 | `tracker/` | 5 MOT trackers ported from `roboflow/trackers` | `ByteTrack`, `SORT`, `OCSORT`, `BoTSORT` (with CMC, no ReID), `CBIoU`, plus IoU variants & state estimators. `BaseTracker` handles `Detections` ↔ numpy adapter, timestamps, `tracked_objects`, `share_masks=True`. Provenance in `tracker/UPSTREAM.md`. |
 | `strategies.py` | Box anchor & Shapely region tests | 9 point strategies (`POINT_STRATEGIES`) + 5 box/area strategies (`any_corner`, `all_corners`, `overlap`, `contains`, `percentage`); accepts `prepared_region` for fast Shapely prepared checks. Used by `zones.py`, `crossings.py`, `annotators/anchors.py`. |
 | `zones.py` | `Zone`, `Zones` | Polygon zones using Shapely (`shapely.prepared.prep` cached per zone). Tracks `current_count`, `total_entered`, `_tracked_ids`. Updates `det.zones`, `det.zone_names` in place. |
@@ -80,7 +80,7 @@ Last verified against `main` (1002 passed / 2 skipped in ~2.1s via `.venv/bin/py
 ## 4. Verified Bugs, Technical Debt & Sharp Edges
 
 ### Correctness Bugs & Technical Debt (Remaining)
-1. **`label.py` Unicode**: `cv2.putText` is ASCII-only (renders non-ASCII / Unicode OCR as `????`); planned to be replaced by a cached TrueType Pillow engine in Phase 1.5.
+- None known (Unicode typography resolved in Stage 1.5A via `_text.py`).
 
 ### Performance Hotspots (Remaining)
 1. **`SlicedInference.predict`** runs one slice at a time with no batch callback support.

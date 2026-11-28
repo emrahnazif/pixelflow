@@ -16,11 +16,15 @@ from .pixelate import pixelate
 from .polygon import polygon
 from .zones import zones
 
+from ._text import AVAILABLE_FONTS
 from .utils import _get_adaptive_params
 
 
 # Define public API
 __all__ = [
+    # Font registry
+    'AVAILABLE_FONTS',
+
     # Core annotators
     'anchors',
     'box',

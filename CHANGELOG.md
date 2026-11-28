@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Annotator coloring and crossings polish:** all detection annotators now accept `color_by="class" | "track" | "instance"`, `pf.annotate.label` accepts `colors`, `palette`, `color_by` and canonical `"left_center"` / `"right_center"` positions, `pf.annotate.crossing` is exported publicly, and `pf.annotate.crossings(image, mgr, **kwargs)` forwards styling options to `crossing()`.
 - **`Detection.translate(dx, dy, canvas_shape=None)` and `Detections.translate(dx, dy, canvas_shape=None)` shift boxes, keypoints, segments and masks in place**, promoting the shared internal translation helper to a public method.
 - **`pf.from_arrays` now accepts `tracker_ids` and optional `scores`**, and `from_ultralytics` and `from_supervision` delegate directly to it.
+- **TrueType Unicode typography, rounded/frosted pills, and smart label placement:** text annotators (`label`, `classification`, `zones`, `crossing`, `keypoint`) now render via a cached Pillow TrueType sprite engine with seven bundled SIL OFL 1.1 fonts (`pf.annotate.AVAILABLE_FONTS`: `"sans"`, `"mono"`, `"condensed"`, `"cyber"`, `"playful"`, `"pixel"`, `"comic"`), custom `.ttf`/`.otf` path support, and `"hershey"` fallback. `pf.annotate.label` also adds `font`, `font_size`, `border_radius`, `bg_opacity`, `blur_bg` (frosted glass), `smart_position` (non-overlapping placement), and luminance auto-contrast when `text_color=None`.
 
 ### Fixed
 

@@ -5,3 +5,13 @@ This product includes software developed by Roboflow:
 roboflow/trackers (https://github.com/roboflow/trackers), Copyright (c) 2026 Roboflow,
 licensed under the Apache License, Version 2.0. The ByteTrack and SORT trackers in
 pixelflow/tracker/ are ported from it and modified; see pixelflow/tracker/UPSTREAM.md.
+
+This product bundles the following fonts in pixelflow/annotators/fonts/, each licensed
+under the SIL Open Font License, Version 1.1 (see pixelflow/annotators/fonts/OFL.txt):
+- Inter (The Inter Project Authors)
+- JetBrains Mono (JetBrains s.r.o.)
+- Barlow Condensed (The Barlow Project Authors)
+- Oxanium (The Oxanium Project Authors)
+- Fredoka (The Fredoka Project Authors)
+- Press Start 2P (The Press Start 2P Project Authors)
+- Bangers (The Bangers Project Authors)

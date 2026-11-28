@@ -1,82 +1,188 @@
-from typing import TYPE_CHECKING, List, Literal, Union, Optional
+from pathlib import Path
+from typing import TYPE_CHECKING, List, Literal, Optional, Tuple, Union
 
 if TYPE_CHECKING:
     from ..detections import Detections
 
-import cv2
 import numpy as np
 from ..colors import _get_color_for_prediction
+from ._text import (
+    FontSpec,
+    _auto_text_color,
+    _draw_lines,
+    _draw_pill,
+    _is_hershey,
+    _measure_lines,
+    _resolve_font_size,
+)
 from .utils import _caption_with_score, _get_adaptive_params
+
+
+def _anchor_xy(
+    x1: int, y1: int, x2: int, y2: int, rect_w: int, rect_h: int, position: str
+) -> Tuple[int, int]:
+    if position == "inside_top_left":
+        return x1 + 2, y1 + 2
+
+    if position.startswith("top"):
+        ly = y1 - rect_h
+    elif position.startswith("bottom"):
+        ly = y2
+    else:
+        ly = y1 + (y2 - y1 - rect_h) // 2
+
+    if "left" in position:
+        lx = x1
+    elif "right" in position:
+        lx = x2 - rect_w
+    else:
+        lx = x1 + (x2 - x1 - rect_w) // 2
+
+    return lx, ly
+
+
+def _overlap_area(rect: Tuple[int, int, int, int], placed: List[Tuple[int, int, int, int]]) -> int:
+    x1, y1, x2, y2 = rect
+    total = 0
+    for px1, py1, px2, py2 in placed:
+        ix = min(x2, px2) - max(x1, px1)
+        if ix <= 0:
+            continue
+        iy = min(y2, py2) - max(y1, py1)
+        if iy > 0:
+            total += ix * iy
+    return total
+
+
+def _pick_smart_position(
+    x1: int,
+    y1: int,
+    x2: int,
+    y2: int,
+    rect_w: int,
+    rect_h: int,
+    position: str,
+    img_w: int,
+    img_h: int,
+    placed: List[Tuple[int, int, int, int]],
+) -> Tuple[int, int]:
+    max_x = max(0, img_w - rect_w)
+    max_y = max(0, img_h - rect_h)
+
+    anchors = [
+        position,
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right",
+        "top_center",
+        "bottom_center",
+        "inside_top_left",
+    ]
+    candidates: List[Tuple[int, int]] = []
+    seen = set()
+
+    def _add(cx: int, cy: int) -> None:
+        cx = max(0, min(cx, max_x))
+        cy = max(0, min(cy, max_y))
+        if (cx, cy) not in seen:
+            seen.add((cx, cy))
+            candidates.append((cx, cy))
+
+    for anchor in anchors:
+        _add(*_anchor_xy(x1, y1, x2, y2, rect_w, rect_h, anchor))
+
+    # Add small vertical nudges from the preferred position for tight crowds.
+    pref_x, pref_y = candidates[0]
+    step = rect_h + 2
+    _add(pref_x, pref_y - step)
+    _add(pref_x, pref_y + step)
+    _add(pref_x, pref_y - 2 * step)
+
+    best_xy = candidates[0]
+    best_overlap = None
+    for cx, cy in candidates:
+        area = _overlap_area((cx, cy, cx + rect_w, cy + rect_h), placed)
+        if area == 0:
+            return cx, cy
+        if best_overlap is None or area < best_overlap:
+            best_overlap = area
+            best_xy = (cx, cy)
+    return best_xy
 
 
 def label(
     image: np.ndarray,
-    detections: 'Detections',
+    detections: "Detections",
     texts: Optional[Union[str, List[str]]] = None,
-    position: str = 'top_left',
+    position: str = "top_left",
     font_scale: Optional[float] = None,
     padding: int = 6,
     line_spacing: int = 2,
     bg_color: Optional[Union[tuple, str]] = None,
-    text_color: tuple = (255, 255, 255),
+    text_color: Optional[tuple] = None,
     colors: Optional[List[tuple]] = None,
-    palette: str = 'default',
-    color_by: Literal['class', 'track', 'instance'] = 'class',
+    palette: str = "default",
+    color_by: Literal["class", "track", "instance"] = "class",
+    font: FontSpec = "sans",
+    font_size: Optional[int] = None,
+    border_radius: int = 4,
+    bg_opacity: Optional[float] = None,
+    blur_bg: bool = False,
+    smart_position: bool = False,
 ) -> np.ndarray:
-    """Draw text labels next to each detection box in-place, clamped inside `image`.
+    """Draw TrueType text labels next to each detection box in-place, clamped inside `image`.
 
     `texts` may be `None` (auto caption+score), a `str.format` template, or a list.
-    `position` accepts 9 anchors (`top_left`..`bottom_right`, plus `center_left`/`center_right` aliases).
+    `font` accepts built-in names (`AVAILABLE_FONTS`), `'hershey'`, or a `.ttf`/`.otf` path;
+    `text_color=None` auto-contrasts against `bg_color`, and `smart_position=True` avoids label overlap.
     """
     assert isinstance(image, np.ndarray), "Input image must be a NumPy array."
 
     if len(detections) == 0:
         return image
 
-    # Get adaptive font parameters if not provided
     params = _get_adaptive_params(image)
     if font_scale is None:
-        font_scale = params['font_scale']
-        font_thickness = params['font_thickness']
+        resolved_scale = params["font_scale"]
+        hershey_thickness = params["font_thickness"]
     else:
-        font_thickness = max(1, int(round(font_scale * 2)))
+        resolved_scale = font_scale
+        hershey_thickness = max(1, int(round(font_scale * 2)))
 
+    resolved_size = _resolve_font_size(image, font, font_size=font_size, font_scale=font_scale)
+    resolved_opacity = (0.55 if blur_bg else 1.0) if bg_opacity is None else bg_opacity
+    use_hershey = _is_hershey(font)
 
-    # Handle template strings, lists, or auto-generation
     if texts is None:
-        # Auto-generate from detection properties
         texts = []
         for detection in detections:
-            # `text` is what this instance says, `class_name` is which class it is.
-            # An OCR or captioning detection has the former and no vocabulary to
-            # supply the latter, so text takes precedence where both exist.
-            caption = (getattr(detection, 'text', None)
-                       or getattr(detection, 'class_name', None))
-            texts.append(_caption_with_score(caption, getattr(detection, 'confidence', None)))
+            caption = getattr(detection, "text", None) or getattr(detection, "class_name", None)
+            texts.append(_caption_with_score(caption, getattr(detection, "confidence", None)))
     elif isinstance(texts, str):
-        # Template mode - format for each detection
         template = texts
         texts = []
         for detection in detections:
-            # Build context dict from detection attributes
             context = {
-                'class_name': getattr(detection, 'class_name', 'Unknown'),
-                'text': getattr(detection, 'text', None) or '',
-                'confidence': getattr(detection, 'confidence', 0.0),
-                'class_id': getattr(detection, 'class_id', -1),
-                'tracker_id': getattr(detection, 'tracker_id', ''),
-                'bbox': getattr(detection, 'bbox', None),
+                "class_name": getattr(detection, "class_name", "Unknown"),
+                "text": getattr(detection, "text", None) or "",
+                "confidence": getattr(detection, "confidence", 0.0),
+                "class_id": getattr(detection, "class_id", -1),
+                "tracker_id": getattr(detection, "tracker_id", ""),
+                "bbox": getattr(detection, "bbox", None),
             }
             try:
                 formatted_text = template.format(**context)
             except (KeyError, ValueError):
-                # Fallback if template formatting fails
                 formatted_text = template
             texts.append(formatted_text)
 
-    # Process each detection
-    font = cv2.FONT_HERSHEY_SIMPLEX
     img_h, img_w = image.shape[:2]
+    pad_x = padding
+    # TrueType line metrics already include ascent/descent headroom; keep pills vertically tight.
+    pad_top = padding + 2 if use_hershey else max(2, padding // 2)
+    pad_bottom = padding if use_hershey else max(2, padding // 2)
+    placed: List[Tuple[int, int, int, int]] = []
 
     for idx, (detection, text) in enumerate(zip(detections, texts)):
         if not text:
@@ -87,54 +193,30 @@ def label(
             continue
 
         x1, y1, x2, y2 = map(int, bbox)
+        lines = text.split("\n")
 
-        # Handle multi-line text by splitting on newlines
-        lines = text.split('\n') if text else ['']
-        
-        # Calculate dimensions for all lines
-        max_width = 0
-        total_text_height = 0
-        line_heights = []
-        
-        for line in lines:
-            (line_width, line_height), line_baseline = cv2.getTextSize(
-                line if line else ' ',  # Use space for empty lines
-                font, font_scale, font_thickness
+        max_width, total_text_height, items = _measure_lines(
+            lines,
+            font=font,
+            font_size=resolved_size,
+            line_spacing=line_spacing,
+            hershey_scale=resolved_scale,
+            hershey_thickness=hershey_thickness,
+        )
+
+        rect_width = max_width + 2 * pad_x
+        rect_height = total_text_height + pad_top + pad_bottom
+
+        if smart_position:
+            label_x, label_y = _pick_smart_position(
+                x1, y1, x2, y2, rect_width, rect_height, position, img_w, img_h, placed
             )
-            max_width = max(max_width, line_width)
-            line_heights.append(line_height)
-            total_text_height += line_height
-        
-        # Add spacing between lines (except for single line)
-        if len(lines) > 1:
-            total_text_height += line_spacing * (len(lines) - 1)
-        
-        # Calculate rectangle dimensions
-        top_padding = padding + 2  # Extra padding on top
-        rect_width = max_width + 2 * padding
-        rect_height = total_text_height + padding + top_padding
+            placed.append((label_x, label_y, label_x + rect_width, label_y + rect_height))
+        else:
+            label_x, label_y = _anchor_xy(x1, y1, x2, y2, rect_width, rect_height, position)
+            label_x = max(0, min(label_x, max(0, img_w - rect_width)))
+            label_y = max(0, min(label_y, max(0, img_h - rect_height)))
 
-        # Calculate label position based on bbox and position
-        if position.startswith('top'):
-            label_y = y1 - rect_height  # No gap - label bottom touches bbox top
-        elif position.startswith('bottom'):
-            label_y = y2  # No gap - label top touches bbox bottom
-        else:  # center
-            label_y = y1 + (y2 - y1 - rect_height) // 2
-
-        if 'left' in position:
-            label_x = x1  # Align with bbox left edge
-        elif 'right' in position:
-            label_x = x2 - rect_width  # Align with bbox right edge
-        else:  # center
-            label_x = x1 + (x2 - x1 - rect_width) // 2
-
-        # Clamp label rectangle to stay inside image boundaries
-        label_x = max(0, min(label_x, max(0, img_w - rect_width)))
-        label_y = max(0, min(label_y, max(0, img_h - rect_height)))
-
-
-        # Get background color
         if bg_color is None:
             bg_color_final = _get_color_for_prediction(
                 detection, colors, palette=palette, color_by=color_by, index=idx
@@ -142,39 +224,32 @@ def label(
         else:
             bg_color_final = bg_color
 
-        # Draw background rectangle directly
-        cv2.rectangle(
-            image,
-            (label_x, label_y),
-            (label_x + rect_width, label_y + rect_height),
-            bg_color_final,
-            -1
+        resolved_text_color = (
+            _auto_text_color(bg_color_final) if text_color is None else text_color
         )
 
-        # Draw each line of text
-        text_x = label_x + padding
-        current_y = label_y + top_padding
-        
-        for i, line in enumerate(lines):
-            if line:  # Only draw non-empty lines
-                # Calculate baseline position for this line
-                line_height = line_heights[i]
-                text_y = current_y + line_height
-                
-                cv2.putText(
-                    image,
-                    line,
-                    (text_x, text_y),
-                    font,
-                    font_scale,
-                    text_color,
-                    font_thickness,
-                    cv2.LINE_AA
-                )
-            
-            # Move to next line position
-            current_y += line_heights[i] + line_spacing
+        _draw_pill(
+            image,
+            label_x,
+            label_y,
+            rect_width,
+            rect_height,
+            bg_color=bg_color_final,
+            opacity=resolved_opacity,
+            radius=border_radius,
+            blur_bg=blur_bg,
+        )
+
+        _draw_lines(
+            image,
+            lines,
+            items,
+            label_x + pad_x,
+            label_y + pad_top,
+            color=resolved_text_color,
+            line_spacing=line_spacing,
+            hershey_scale=resolved_scale,
+            hershey_thickness=hershey_thickness,
+        )
 
     return image
-
-
