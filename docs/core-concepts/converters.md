@@ -21,6 +21,7 @@ the model: everything after it works the same whichever converter you used.
 | Florence-2 | `pf.from_florence2` |
 | EasyOCR | `pf.from_easyocr` |
 | Detectron2 | `pf.from_detectron2` |
+| Hugging Face Transformers | `pf.from_transformers` |
 | Falcon Perception | `pf.from_falcon_perception` |
 | Any model that returns arrays | `pf.from_arrays` |
 
@@ -176,6 +177,24 @@ detections = pf.from_detectron2(outputs, labels=class_names)
 ```
 
 Fills boxes, scores, class numbers, masks and keypoints.
+
+## Hugging Face Transformers
+
+Works with both `pipeline(...)` outputs (`"object-detection"`, `"zero-shot-object-detection"`,
+`"image-segmentation"`) and `processor.post_process_object_detection(...)` /
+`post_process_grounded_object_detection(...)` outputs (DETR, RT-DETR, OWL-ViT, GroundingDINO):
+
+```python
+import pixelflow as pf
+from transformers import pipeline
+
+detector = pipeline("object-detection", model="facebook/detr-resnet-50")
+detections = pf.from_transformers(detector("street.jpg"))
+```
+
+When using `processor.post_process_object_detection`, pass `labels=model.config.id2label` so
+numeric class IDs carry their names. For a multi-image batch, convert each image's result
+separately.
 
 ## Falcon Perception
 

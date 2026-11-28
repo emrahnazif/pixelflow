@@ -791,15 +791,145 @@ def from_ultralytics(ultralytics_results: Union[Any, List[Any]], labels=None):
     return detections_obj
 
 
-def from_transformers(transformers_results: Any):
-    """Convert Hugging Face Transformers object detection results to a Detections object.
+def _mask_bbox(mask: np.ndarray) -> Optional[List[int]]:
+    """Tight [x1, y1, x2, y2] bounds of a 2D boolean mask, or None if empty."""
+    rows = np.any(mask, axis=1)
+    if not rows.any():
+        return None
+    cols = np.any(mask, axis=0)
+    y1, y2 = int(np.where(rows)[0][0]), int(np.where(rows)[0][-1])
+    x1, x2 = int(np.where(cols)[0][0]), int(np.where(cols)[0][-1])
+    return [x1, y1, x2, y2]
 
-    Not yet implemented.
 
-    Raises:
-        NotImplementedError: Always.
+def from_transformers(transformers_results: Any, labels=None):
+    """Convert Hugging Face Transformers detection/segmentation results to `Detections`.
+
+    Supports both standard Transformers output shapes:
+    - `pipeline("object-detection" | "zero-shot-object-detection" | "image-segmentation")`:
+      a list of per-detection dicts (`{"score", "label", "box" | "mask"}`).
+    - `processor.post_process_object_detection` / `post_process_grounded_object_detection`:
+      a single dict (or 1-element list) with `"boxes"`, `"scores"`, `"labels"`, and
+      optional `"text_labels"` or `"masks"`. Pass `labels=model.config.id2label` for
+      integer-label models.
     """
-    raise NotImplementedError("from_transformers converter not yet implemented")
+    from .detections import Detections, Detection
+
+    detections_obj = Detections()
+    if transformers_results is None:
+        return detections_obj
+
+    # Format B: processor.post_process_* -> dict or 1-element list of dicts with "boxes"/"scores"
+    is_post_dict = isinstance(transformers_results, dict) and "boxes" in transformers_results
+    is_post_list = (
+        isinstance(transformers_results, list)
+        and len(transformers_results) > 0
+        and isinstance(transformers_results[0], dict)
+        and "boxes" in transformers_results[0]
+    )
+    if is_post_dict or is_post_list:
+        if is_post_list:
+            if len(transformers_results) > 1:
+                raise ValueError(
+                    f"{len(transformers_results)} images were passed, and only one can be "
+                    "converted -- convert each result separately: "
+                    "[pf.from_transformers(r, labels=...) for r in results]"
+                )
+            result = transformers_results[0]
+        else:
+            result = transformers_results
+
+        boxes = to_numpy(result["boxes"])
+        scores = to_numpy(result.get("scores"))
+        raw_labels = result.get("labels")
+        text_labels = result.get("text_labels")
+        masks = to_numpy(result.get("masks"))
+
+        if len(boxes) == 0:
+            return detections_obj
+
+        if hasattr(raw_labels, "detach") or isinstance(raw_labels, np.ndarray):
+            raw_labels = to_numpy(raw_labels).tolist()
+
+        label_to_id: Dict[str, int] = {}
+        for i in range(len(boxes)):
+            score = float(scores[i]) if scores is not None else None
+            raw_lbl = raw_labels[i] if raw_labels is not None else None
+
+            if isinstance(raw_lbl, str):
+                class_name = raw_lbl
+                class_id = label_to_id.setdefault(class_name, len(label_to_id))
+            elif raw_lbl is not None:
+                class_id = int(raw_lbl)
+                class_name, _ = get_label_info(labels, class_id)
+                if class_name is None and text_labels is not None and i < len(text_labels):
+                    class_name = str(text_labels[i])
+            else:
+                class_id, class_name = None, None
+
+            det_masks = [masks[i].astype(bool)] if masks is not None else None
+            detections_obj.add_detection(Detection(
+                bbox=boxes[i].tolist(),
+                masks=det_masks,
+                class_id=class_id,
+                class_name=class_name,
+                confidence=score,
+            ))
+        return detections_obj
+
+    # Format A: pipeline(...) -> list of per-detection dicts with "box" or "mask"
+    if isinstance(transformers_results, list):
+        if len(transformers_results) == 0:
+            return detections_obj
+        if not all(isinstance(item, dict) and ("box" in item or "mask" in item) for item in transformers_results):
+            raise ValueError(
+                "Unrecognized Transformers output format. Expected pipeline() dicts with "
+                "'box'/'mask' keys, or a post_process_object_detection() dict with 'boxes'."
+            )
+
+        label_to_id = {}
+        for item in transformers_results:
+            raw_lbl = item.get("label")
+            if isinstance(raw_lbl, str):
+                class_name = raw_lbl
+                class_id = label_to_id.setdefault(class_name, len(label_to_id))
+            elif raw_lbl is not None:
+                class_id = int(raw_lbl)
+                class_name, _ = get_label_info(labels, class_id)
+            else:
+                class_id, class_name = None, None
+
+            det_masks = None
+            mask_val = item.get("mask")
+            if mask_val is not None:
+                mask_arr = np.asarray(mask_val) > 0
+                if mask_arr.ndim == 2:
+                    det_masks = [mask_arr]
+
+            box_val = item.get("box")
+            if isinstance(box_val, dict):
+                bbox = [box_val["xmin"], box_val["ymin"], box_val["xmax"], box_val["ymax"]]
+            elif box_val is not None:
+                bbox = list(box_val)
+            elif det_masks is not None:
+                bbox = _mask_bbox(det_masks[0])
+            else:
+                bbox = None
+
+            score = item.get("score")
+            detections_obj.add_detection(Detection(
+                bbox=bbox,
+                masks=det_masks,
+                class_id=class_id,
+                class_name=class_name,
+                confidence=float(score) if score is not None else None,
+            ))
+        return detections_obj
+
+    raise ValueError(
+        "Unrecognized Transformers output format. Expected pipeline() dicts with "
+        "'box'/'mask' keys, or a post_process_object_detection() dict with 'boxes'."
+    )
 
 
 def from_efficienttam(masks, scores):

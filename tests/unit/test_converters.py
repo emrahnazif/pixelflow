@@ -445,6 +445,79 @@ class TestSupervisionConverter:
         assert detections[0].class_name is None
 
 
+class TestTransformersConverter:
+    """Tests for from_transformers converter (pipeline and post_process outputs)."""
+
+    def test_pipeline_object_detection(self):
+        output = [
+            {"score": 0.98, "label": "cat", "box": {"xmin": 10, "ymin": 20, "xmax": 110, "ymax": 120}},
+            {"score": 0.85, "label": "dog", "box": {"xmin": 150, "ymin": 40, "xmax": 250, "ymax": 180}},
+            {"score": 0.72, "label": "cat", "box": {"xmin": 300, "ymin": 10, "xmax": 350, "ymax": 90}},
+        ]
+        detections = pf.from_transformers(output)
+        assert len(detections) == 3
+        assert detections[0].bbox == [10.0, 20.0, 110.0, 120.0]
+        assert [d.class_name for d in detections] == ["cat", "dog", "cat"]
+        # Repeated labels share sequential class_id
+        assert [d.class_id for d in detections] == [0, 1, 0]
+        assert [d.confidence for d in detections] == [0.98, 0.85, 0.72]
+
+    def test_pipeline_image_segmentation_derives_bbox_from_mask(self):
+        from PIL import Image
+        mask = np.zeros((60, 80), dtype=np.uint8)
+        mask[10:30, 20:50] = 255
+        output = [{"score": 0.91, "label": "person", "mask": Image.fromarray(mask)}]
+        detections = pf.from_transformers(output)
+        assert len(detections) == 1
+        assert detections[0].bbox == [20.0, 10.0, 49.0, 29.0]
+        assert detections[0].masks[0].dtype == bool
+        assert detections[0].masks[0].shape == (60, 80)
+
+    def test_post_process_object_detection_with_id2label(self):
+        output = [{
+            "scores": np.array([0.95, 0.81]),
+            "labels": np.array([1, 3]),
+            "boxes": np.array([[10.0, 20.0, 100.0, 200.0], [50.0, 60.0, 150.0, 160.0]]),
+        }]
+        detections = pf.from_transformers(output, labels={1: "person", 3: "car"})
+        assert len(detections) == 2
+        assert [d.class_id for d in detections] == [1, 3]
+        assert [d.class_name for d in detections] == ["person", "car"]
+        assert detections[0].bbox == [10.0, 20.0, 100.0, 200.0]
+
+    def test_post_process_grounded_object_detection_text_labels(self):
+        output = {
+            "scores": np.array([0.77]),
+            "labels": ["a red car"],
+            "boxes": np.array([[12.0, 14.0, 88.0, 96.0]]),
+        }
+        detections = pf.from_transformers(output)
+        assert len(detections) == 1
+        assert detections[0].class_name == "a red car"
+        assert detections[0].class_id == 0
+
+    def test_post_process_prefers_explicit_labels_over_text_labels(self):
+        output = {
+            "scores": np.array([0.8]),
+            "labels": np.array([2]),
+            "text_labels": ["automobile"],
+            "boxes": np.array([[0.0, 0.0, 50.0, 50.0]]),
+        }
+        assert pf.from_transformers(output)[0].class_name == "automobile"
+        assert pf.from_transformers(output, labels={2: "car"})[0].class_name == "car"
+
+    def test_multi_image_batch_raises(self):
+        one = {"scores": np.array([0.9]), "labels": np.array([0]), "boxes": np.array([[0, 0, 10, 10]])}
+        with pytest.raises(ValueError, match="2 images"):
+            pf.from_transformers([one, one])
+
+    def test_empty_and_invalid_inputs(self):
+        assert len(pf.from_transformers([])) == 0
+        assert len(pf.from_transformers(None)) == 0
+        with pytest.raises(ValueError, match="Unrecognized Transformers"):
+            pf.from_transformers({"unexpected": 1})
+
+
 # ============================================================================
 # Detectron2 Converter Tests
 # ============================================================================
