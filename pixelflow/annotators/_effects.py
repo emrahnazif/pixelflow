@@ -53,15 +53,15 @@ def _composite_glow_canvas(
 
     # Composite strictly inside the non-zero bounding box of the bloom buffer
     # for zero double-blending seams and sparse-scene speedup.
-    active = np.any(bloom > 1, axis=2)
-    ys, xs = np.nonzero(active)
-    if ys.size == 0:
+    nonzero = bloom[:, :, 0] | bloom[:, :, 1] | bloom[:, :, 2]
+    bx, by, bw, bh = cv2.boundingRect(nonzero)
+    if bw == 0 or bh == 0:
         return
 
-    sy0 = max(0, int(ys.min()) - 1)
-    sy1 = min(sh, int(ys.max()) + 2)
-    sx0 = max(0, int(xs.min()) - 1)
-    sx1 = min(sw, int(xs.max()) + 2)
+    sy0 = max(0, by - 1)
+    sy1 = min(sh, by + bh + 1)
+    sx0 = max(0, bx - 1)
+    sx1 = min(sw, bx + bw + 1)
 
     fy0 = sy0 * scale
     fy1 = min(h, sy1 * scale)

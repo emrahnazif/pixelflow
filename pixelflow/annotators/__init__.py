@@ -15,6 +15,7 @@ from .mask import mask
 from .oval import oval
 from .pixelate import pixelate
 from .polygon import polygon
+from .trail import trail
 from .zones import zones
 
 from ._text import AVAILABLE_FONTS
@@ -44,6 +45,7 @@ __all__ = [
     # Shape annotators
     'oval',
     'polygon',
+    'trail',
 
     # Zone annotators
     'zones',

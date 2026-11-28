@@ -50,4 +50,5 @@ https://emrah.fr/pixelflow/.
 - [Draw results on images](visualization/overview.md): How PixelFlow's drawing functions work: one call per layer, chained in order, drawn on the image you pass in, sized to the image and colored by class.
 - [Pixelate](visualization/pixelate.md): Hide people, faces or license plates behind large square blocks with pf.annotate.pixelate.
 - [Polygon](visualization/polygon.md): Draw the outline of each segmented object as a line with pf.annotate.polygon, from the detection's segments.
+- [Trail](visualization/trail.md): Draw fading, tapering motion trails for tracked objects from a Buffer or recent Detections with pf.annotate.trail.
 - [Zones](visualization/zones.md): Draw the areas of a Zones object, with their names and the number of objects inside, with pf.annotate.zones.

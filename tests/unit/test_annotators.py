@@ -648,4 +648,50 @@ class TestGlowAnnotator:
             pf.annotate.glow(canvas(), dets, shape="circle")
 
 
+class TestTrailAnnotator:
+
+    def _history(self):
+        return [
+            pf.Detections([pf.Detection(bbox=[20 + i * 20, 100, 60 + i * 20, 160], class_id=0, tracker_id=1)])
+            for i in range(6)
+        ]
+
+    def test_trail_draws_fading_path_from_sequence(self):
+        hist = self._history()
+        base = canvas(240, 320)
+        out = pf.annotate.trail(base.copy(), hist, colors=[(0, 255, 200)], fade=True, taper=True)
+        assert marked(base, out) > 0
+        # Head (near x=140, y=160) should be brighter than tail (near x=40, y=160)
+        head_brightness = int(out[156:165, 130:145].max())
+        tail_brightness = int(out[156:165, 38:52].max())
+        assert head_brightness > tail_brightness > 0
+
+    def test_trail_accepts_buffer_and_active_only(self):
+        buf = pf.Buffer(frames=5)
+        hist = self._history()
+        last_frame = None
+        for d in hist:
+            _, f = buf.update(d, canvas(240, 320))
+            if f is not None:
+                last_frame = f
+        assert last_frame is not None
+        out = pf.annotate.trail(last_frame.copy(), buf, glow=12)
+        assert marked(last_frame, out) > 0
+
+        # When latest frame is empty, active_only=True draws nothing while active_only=False keeps trail
+        hist_with_empty = hist + [pf.Detections()]
+        assert marked(canvas(), pf.annotate.trail(canvas(), hist_with_empty, active_only=True)) == 0
+        assert marked(canvas(), pf.annotate.trail(canvas(), hist_with_empty, active_only=False)) > 0
+
+    def test_trail_skips_untracked_and_validates_position(self):
+        untracked = [
+            pf.Detections([pf.Detection(bbox=[20 + i * 10, 40, 60 + i * 10, 80], class_id=0)])
+            for i in range(4)
+        ]
+        assert marked(canvas(), pf.annotate.trail(canvas(), untracked)) == 0
+        with pytest.raises(ValueError, match="position"):
+            pf.annotate.trail(canvas(), self._history(), position="bad_anchor")
+
+
+
 
