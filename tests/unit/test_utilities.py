@@ -1266,6 +1266,33 @@ class TestTimer:
         stats = timer.get_detailed_stats(later)
         assert stats["since_line_crossing"][("gate", "in")] == [0.2]
 
+    def test_warns_once_after_grace_frames_without_tracker_ids(self):
+        """No warning during tracker warmup; warn once if tracker_id never appears."""
+        import warnings
+
+        timer = pf.TimeTracker()
+        untracked = self._dets([None])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for _ in range(10):
+                timer.update(untracked)
+        with pytest.warns(UserWarning, match="no detection has had a tracker_id"):
+            timer.update(untracked)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            timer.update(untracked)
+
+    def test_no_warning_once_tracker_ids_appear(self):
+        import warnings
+
+        timer = pf.TimeTracker(fps=10)
+        timer.update(self._dets([1]))
+        untracked = self._dets([None])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for _ in range(20):
+                timer.update(untracked)
+
 
 # ============================================================================
 # Colors Tests

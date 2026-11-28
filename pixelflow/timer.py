@@ -1,6 +1,7 @@
 """Time tracking utilities for tracked detections, zone dwell time, and line crossings."""
 
 import time
+import warnings
 from typing import Any, Dict, List, Optional
 import numpy as np
 
@@ -12,12 +13,17 @@ class TimeTracker:
     on live streams.
     """
 
+    # Trackers confirm their first tracks within a few frames (ByteTrack 2, SORT 3).
+    _TRACKER_ID_GRACE_FRAMES = 10
+
     def __init__(self, fps: Optional[float] = None):
         if fps is not None and fps <= 0:
             raise ValueError(f"FPS must be positive, got {fps}")
 
         self.fps = fps
         self.frame_count = 0
+        self._check_tracker_ids = True
+        self._updates_without_ids = 0
         self.first_seen: Dict[int, float] = {}
         self.last_seen: Dict[int, float] = {}
         self.zone_times: Dict[tuple, float] = {}       # (tracker_id, zone_id) -> entry_time
@@ -39,6 +45,22 @@ class TimeTracker:
         """
         if not self.use_clock:
             self.frame_count += 1
+
+        if self._check_tracker_ids and len(detections) > 0:
+            if any(d.tracker_id is not None for d in detections):
+                self._check_tracker_ids = False
+            else:
+                self._updates_without_ids += 1
+                if self._updates_without_ids > self._TRACKER_ID_GRACE_FRAMES:
+                    warnings.warn(
+                        f"TimeTracker: no detection has had a tracker_id in "
+                        f"{self._updates_without_ids} frames. TimeTracker requires "
+                        "tracker_id to measure duration across frames. Make sure to use "
+                        "results = tracker.update(results) before timer.update(results).",
+                        UserWarning,
+                        stacklevel=2,
+                    )
+                    self._check_tracker_ids = False
 
         current_time = self.get_current_time()
 
