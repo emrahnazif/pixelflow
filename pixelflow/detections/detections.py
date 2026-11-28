@@ -771,7 +771,7 @@ class Detection:
             labels=self.labels.copy() if self.labels else None,
             confidence=self.confidence,
             tracker_id=self.tracker_id,
-            metadata=self.metadata.copy() if self.metadata else None,
+            metadata=copy_module.deepcopy(self.metadata) if self.metadata is not None else None,
             zones=self.zones.copy() if self.zones else [],
             zone_names=self.zone_names.copy() if self.zone_names else [],
             line_crossings=copy_module.deepcopy(self.line_crossings) if self.line_crossings else [],
@@ -945,7 +945,11 @@ class Detections:
     def __iter__(self) -> Iterator[Detection]:
         return iter(self.detections)
 
-    def __getitem__(self, index: int) -> Detection:
+    def __getitem__(self, index: Union[int, slice]) -> Union[Detection, "Detections"]:
+        if isinstance(index, slice):
+            subset = self.__class__()
+            subset.detections = list(self.detections[index])
+            return subset
         return self.detections[index]
 
 

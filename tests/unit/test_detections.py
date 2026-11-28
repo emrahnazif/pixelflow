@@ -295,6 +295,14 @@ class TestDetection:
         det = pf.Detection(bbox=[10.7, 20.3, 110.9, 220.4])
         assert det.copy().bbox == [10.7, 20.3, 110.9, 220.4]
 
+    def test_detection_copy_deep_copies_metadata(self):
+        """Mutating nested metadata (e.g. transform history) on a copy leaves original intact."""
+        det = pf.Detection(bbox=[10, 20, 30, 40], metadata={"transforms": [{"type": "rotate"}]})
+        copied = det.copy()
+        copied.metadata["transforms"].append({"type": "crop"})
+        assert len(det.metadata["transforms"]) == 1
+        assert len(copied.metadata["transforms"]) == 2
+
 
 # ============================================================================
 # Detections Container Tests
@@ -400,10 +408,11 @@ class TestDetectionEdgeCases:
         assert det.keypoints == []
 
     def test_detections_slicing(self, sample_detections):
-        """Test slicing detections container."""
+        """Slicing returns a Detections container so filters and annotators chain cleanly."""
         subset = sample_detections[1:3]
-        # Slicing should work like a list
+        assert isinstance(subset, pf.Detections)
         assert len(subset) == 2
+        assert len(subset.filter_by_confidence(0.0)) == 2
 
 
 # ============================================================================
