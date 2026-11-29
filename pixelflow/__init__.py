@@ -32,6 +32,7 @@ from .media import (
 from .masks import mask_to_polygon
 from .zones import Zones
 from .crossings import Crossings
+from .heatmap import Heatmap
 from .slicer import SlicedInference, auto_slice_size
 from .buffer import Buffer
 from .smoother import smooth
@@ -102,6 +103,7 @@ __all__ = [
     "Zones",
     "crossings",
     "Crossings",
+    "Heatmap",
 
     # Processing utilities
     "slicer",

@@ -820,6 +820,83 @@ class TestContourRingsAnnotator:
         assert int(merged_diff[90:130, 101:111].max()) > 0
 
 
+class TestHeatmapAnnotator:
+
+    def test_heatmap_single_image_leaves_cold_background_untinted(self):
+        base = np.full((240, 320, 3), 100, dtype=np.uint8)
+        dets = detections([[140, 100, 180, 140]])
+        out = pf.annotate.heatmap(base.copy(), dets, position="center", radius=24, colormap="turbo")
+        # Hotspot center (160, 120) is strongly colored
+        assert not np.array_equal(out[120, 160], base[120, 160])
+        # Far cold corner stays completely untouched (zero blue tint on empty background)
+        assert tuple(out[5, 5]) == (100, 100, 100)
+
+    def test_heatmap_history_sequence_buffer_and_custom_colormap(self):
+        hist = [
+            detections([[40 + i * 25, 100, 70 + i * 25, 140]])
+            for i in range(6)
+        ]
+        out_seq = pf.annotate.heatmap(
+            canvas(240, 320), hist, position="bottom_center", decay=0.9,
+            colormap=[(0, 0, 40), (0, 245, 212), (255, 45, 149)],
+        )
+        assert marked(canvas(240, 320), out_seq) > 0
+
+        buf = pf.Buffer(frames=5)
+        last_frame = None
+        for d in hist:
+            _, f = buf.update(d, canvas(240, 320))
+            if f is not None:
+                last_frame = f
+        assert last_frame is not None
+        out_buf = pf.annotate.heatmap(last_frame.copy(), buf, colormap="inferno")
+        assert marked(last_frame, out_buf) > 0
+
+    def test_heatmap_validation_and_empty_inputs(self):
+        base = canvas(240, 320)
+        assert np.array_equal(pf.annotate.heatmap(base.copy(), pf.Detections()), base)
+        assert np.array_equal(pf.annotate.heatmap(base.copy(), []), base)
+        with pytest.raises(ValueError, match="colormap"):
+            pf.annotate.heatmap(base.copy(), detections([BOX]), colormap="rainbow_unknown")
+        with pytest.raises(ValueError, match="position"):
+            pf.annotate.heatmap(base.copy(), detections([BOX]), position="bad_anchor")
+
+    def test_heatmap_long_running_accumulator_half_life_and_headless(self):
+        # 1. One-line live video via accumulator=pf.Heatmap(half_life=..., fps=...)
+        heat = pf.Heatmap(half_life=60.0, fps=30.0, position="center")
+        assert 0.99 < heat.decay < 1.0
+        base = np.full((240, 320, 3), 80, dtype=np.uint8)
+        d1 = detections([[60, 60, 100, 100]])
+        d2 = detections([[180, 140, 220, 180]])
+
+        out1 = pf.annotate.heatmap(base.copy(), d1, accumulator=heat)
+        out2 = pf.annotate.heatmap(base.copy(), d2, accumulator=heat)
+        assert heat.frames == 2
+        assert heat.grid is not None
+        assert heat.frame_size == (320, 240)
+        # Both previous spot (80, 80) and new spot (200, 160) remain visible in out2
+        assert not np.array_equal(out2[80, 80], base[80, 80])
+        assert not np.array_equal(out2[160, 200], base[160, 200])
+
+        # 2. Headless accumulation -> render directly from pf.Heatmap
+        summary = pf.annotate.heatmap(base.copy(), heat, colormap="inferno")
+        assert not np.array_equal(summary[80, 80], base[80, 80])
+        assert heat.frames == 2  # rendering pf.Heatmap directly does not mutate it
+
+        # 3. reset() clears accumulated heat cleanly
+        heat.reset()
+        assert heat.frames == 0
+        assert np.array_equal(pf.annotate.heatmap(base.copy(), heat), base)
+
+        # 4. Validation errors
+        with pytest.raises(ValueError, match="either half_life or decay"):
+            pf.Heatmap(decay=0.95, half_life=10.0)
+        with pytest.raises(ValueError, match="not both"):
+            pf.annotate.heatmap(base.copy(), heat, accumulator=heat)
+
+
+
+
 
 
 

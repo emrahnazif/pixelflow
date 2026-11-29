@@ -43,6 +43,7 @@ https://emrah.fr/pixelflow/.
 - [Crossings](visualization/crossings.md): Draw the counting lines of a Crossings object with their in and out counts on each video frame, with pf.annotate.crossings.
 - [Filled box](visualization/filled-box.md): Fill each detection's bounding box with a see-through color, with pf.annotate.filled_box.
 - [Glow](visualization/glow.md): Draw a fast quarter-resolution additive neon glow around masks, polygons or boxes with pf.annotate.glow.
+- [Heatmap](visualization/heatmap.md): Draw a spatial density heatmap from one frame, a rolling history or a long-running pf.Heatmap accumulator with pf.annotate.heatmap.
 - [Keypoint skeleton](visualization/keypoint-skeleton.md): Join a pose model's keypoints with lines into a stick figure with pf.annotate.keypoint_skeleton, using the COCO body skeleton or your own connections.
 - [Keypoint](visualization/keypoint.md): Draw a dot on each keypoint of a pose model, such as the joints of a person, with pf.annotate.keypoint and a confidence threshold.
 - [Label](visualization/label.md): Write each detection's class, confidence, tracker id or any text next to its box, with pf.annotate.label and format templates.

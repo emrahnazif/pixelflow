@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pf.annotate.trail` draws stateless fading, tapering motion trails for tracked objects** from a `pf.Buffer` or any oldest-to-newest sequence of `Detections`, with trajectory smoothing, optional outer glow, and per-track ROI compositing.
 - **`pf.annotate.spotlight` dims, desaturates, or blurs the background while keeping detections sharp**, supporting masks, polygons, boxes, outward `padding`, and fast SIMD soft `feather` transitions.
 - **`pf.annotate.contour_rings` draws stateless padded concentric rotating dashed contours around masks, polygons, or boxes**, advancing automatically from `det.total_time` or `t`, with independent per-ring speeds/dashes, track-birth `reveal`, optional `glow`, and same-class ring `merge`.
+- **`pf.annotate.heatmap` and `pf.Heatmap` draw fast quarter-resolution spatial density heatmaps** from a single `Detections`, a `pf.Buffer`/history sequence, or a fixed-memory `pf.Heatmap(half_life=..., fps=...)` accumulator for multi-hour streams, with cached RGB colormaps (plus custom RGB stops) and zero-at-cold transparency.
 
 ### Fixed
 
