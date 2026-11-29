@@ -83,6 +83,48 @@ def _core_highlight(color: Tuple[int, int, int], mix: float = 0.55) -> Tuple[int
     return tuple(int(round(c + (255 - c) * mix)) for c in color[:3])
 
 
+def _mask_u8(mask: np.ndarray) -> np.ndarray:
+    """Return a contiguous 0/1 (or 0/255) `uint8` view of a binary mask, copying only when needed."""
+    if mask.dtype == np.bool_:
+        return np.ascontiguousarray(mask).view(np.uint8)
+    if mask.dtype == np.uint8:
+        return np.ascontiguousarray(mask)
+    return np.ascontiguousarray(mask > 0, dtype=np.uint8)
+
+
+def _mask_roi_bounds(
+    mask: np.ndarray,
+    bbox,
+    h: int,
+    w: int,
+) -> Optional[Tuple[int, int, int, int]]:
+    """Return `(x1, y1, x2, y2)` enclosing every set pixel of full-frame `mask`, or `None` if empty.
+
+    Uses the detection's padded `bbox` when the mask lies inside it (cheap), otherwise the
+    mask's exact bounding rectangle.
+    """
+    if bbox is not None:
+        rx1 = max(0, int(bbox[0]) - 2)
+        ry1 = max(0, int(bbox[1]) - 2)
+        rx2 = min(w, int(bbox[2]) + 3)
+        ry2 = min(h, int(bbox[3]) + 3)
+        if rx1 < rx2 and ry1 < ry2:
+            sub = mask[ry1:ry2, rx1:rx2]
+            if sub.any():
+                touches_interior = (
+                    (rx1 > 0 and sub[:, 0].any())
+                    or (rx2 < w and sub[:, -1].any())
+                    or (ry1 > 0 and sub[0, :].any())
+                    or (ry2 < h and sub[-1, :].any())
+                )
+                if not touches_interior:
+                    return rx1, ry1, rx2, ry2
+    x, y, bw, bh = cv2.boundingRect(_mask_u8(mask))
+    if not (bw and bh):
+        return None
+    return x, y, x + bw, y + bh
+
+
 def _extract_contours(
     detection,
     shape: str,
@@ -110,8 +152,16 @@ def _extract_contours(
             if isinstance(m, np.ndarray) and m.ndim == 2:
                 if m.shape[:2] != (h, w):
                     continue
-                u8 = np.ascontiguousarray(m > 0, dtype=np.uint8)
-                cnts, _ = cv2.findContours(u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                bounds = _mask_roi_bounds(m, detection.bbox, h, w)
+                if bounds is None:
+                    continue
+                rx1, ry1, rx2, ry2 = bounds
+                cnts, _ = cv2.findContours(
+                    _mask_u8(m[ry1:ry2, rx1:rx2]),
+                    cv2.RETR_EXTERNAL,
+                    cv2.CHAIN_APPROX_SIMPLE,
+                    offset=(rx1, ry1),
+                )
                 for cnt in cnts:
                     if len(cnt) >= 3:
                         polys.append(cnt[:, 0, :].astype(np.int32))

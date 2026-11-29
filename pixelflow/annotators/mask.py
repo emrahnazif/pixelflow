@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional, TYPE_CHECKING
+from typing import List, Literal, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..detections import Detections
@@ -6,6 +6,7 @@ if TYPE_CHECKING:
 import cv2
 import numpy as np
 from ..colors import _get_color_for_prediction
+from ._effects import _mask_roi_bounds
 
 
 def mask(
@@ -20,15 +21,9 @@ def mask(
     Where masks overlap, the later detection wins and each masked pixel is blended once.
     Raises `ValueError` if a binary mask's `(H, W)` does not match `frame`.
     """
-    # Every step works inside each mask's bounding rectangle, not the whole frame: an
-    # object usually covers a small part of the frame, and full-frame boolean indexing
-    # per mask was the cost (about 7 ms per mask at 1080p).
     height, width = frame.shape[:2]
-    overlay = np.zeros_like(frame, dtype=np.uint8)
-    has_mask = np.zeros((height, width), dtype=bool)
-    rects = []  # (y0, y1, x0, x1) of each drawn mask
+    items = []  # (raster_or_polygon, (x1, y1, x2, y2), color) in drawing order
 
-    # Draw all masks to the overlay; where masks overlap, the later one's colour wins
     for idx, result in enumerate(detections):
         if result.masks is None:
             continue
@@ -36,49 +31,66 @@ def mask(
         color = _get_color_for_prediction(result, colors, color_by=color_by, index=idx)
 
         for mask_data in result.masks:
-            local = None  # the mask inside its rectangle
-
             if isinstance(mask_data, np.ndarray):
-                # Binary mask format
                 if mask_data.shape[:2] != (height, width):
-                    raise ValueError(f"Mask dimensions {mask_data.shape[:2]} do not match frame dimensions {frame.shape[:2]}.")
-                binary_mask = mask_data if mask_data.dtype == bool else mask_data.astype(bool)
-                x, y, w, h = cv2.boundingRect(np.ascontiguousarray(binary_mask).view(np.uint8))
-                if w and h:
-                    local = binary_mask[y:y + h, x:x + w]
+                    raise ValueError(
+                        f"Mask dimensions {mask_data.shape[:2]} do not match frame dimensions {frame.shape[:2]}."
+                    )
+                bounds = _mask_roi_bounds(mask_data, result.bbox, height, width)
+                if bounds is not None:
+                    x1, y1, x2, y2 = bounds
+                    items.append((mask_data[y1:y2, x1:x2].astype(bool, copy=False), bounds, color))
 
             elif isinstance(mask_data, list) and len(mask_data) > 0:
-                # Polygon format - rasterise into a canvas the size of its rectangle
-                points = np.array(mask_data, dtype=np.int32)
-                if len(points.shape) == 2 and points.shape[1] == 2:
-                    x = int(np.clip(points[:, 0].min(), 0, width))
-                    y = int(np.clip(points[:, 1].min(), 0, height))
-                    w = int(np.clip(points[:, 0].max() + 1, 0, width)) - x
-                    h = int(np.clip(points[:, 1].max() + 1, 0, height)) - y
-                    if w > 0 and h > 0:
-                        canvas = np.zeros((h, w), dtype=np.uint8)
-                        cv2.fillPoly(canvas, [(points - (x, y)).reshape((-1, 1, 2))], 1)
-                        local = canvas.astype(bool)
+                points = np.asarray(mask_data, dtype=np.int32)
+                if points.ndim == 2 and points.shape[1] == 2:
+                    x1 = max(0, int(points[:, 0].min()))
+                    y1 = max(0, int(points[:, 1].min()))
+                    x2 = min(width, int(points[:, 0].max()) + 1)
+                    y2 = min(height, int(points[:, 1].max()) + 1)
+                    if x1 < x2 and y1 < y2:
+                        items.append((points, (x1, y1, x2, y2), color))
 
-            if local is not None:
-                overlay[y:y + h, x:x + w][local] = color
-                has_mask[y:y + h, x:x + w] |= local
-                rects.append((y, y + h, x, x + w))
+    if opacity <= 0.0:
+        return frame
 
-    # Blend rectangle by rectangle. Clearing has_mask after each one keeps a pixel
-    # shared by overlapping rectangles from being blended twice, so every masked pixel
-    # is blended once, from the original frame and the final overlay.
-    for y0, y1, x0, x1 in rects:
-        region = frame[y0:y1, x0:x1]
-        hit = has_mask[y0:y1, x0:x1]
-        if not hit.any():
-            continue
-        if opacity >= 1.0:
-            # Direct copy for full opacity
-            region[hit] = overlay[y0:y1, x0:x1][hit]
-        else:
-            blended = cv2.addWeighted(region, 1 - opacity, overlay[y0:y1, x0:x1], opacity, 0)
-            region[hit] = blended[hit]
-        hit[:] = False
+    # Blend each cluster of overlapping masks once inside its own rectangle: later masks
+    # win where they overlap, every pixel is blended once, and far-apart objects never
+    # pull the empty frame between them into the blend.
+    for (gx1, gy1, gx2, gy2), members in _overlap_groups([b for _, b, _ in items]):
+        roi = frame[gy1:gy2, gx1:gx2]
+        colored = roi if opacity >= 1.0 else roi.copy()
+        for i in members:
+            data, (x1, y1, x2, y2), color = items[i]
+            if data.dtype == np.bool_:
+                colored[y1 - gy1 : y2 - gy1, x1 - gx1 : x2 - gx1][data] = color
+            else:
+                cv2.fillPoly(colored, [(data - (gx1, gy1)).reshape((-1, 1, 2))], color)
+        if opacity < 1.0:
+            cv2.addWeighted(colored, opacity, roi, 1.0 - opacity, 0.0, dst=roi)
 
     return frame
+
+
+def _overlap_groups(rects: List[Tuple[int, int, int, int]]) -> List[Tuple[Tuple[int, int, int, int], List[int]]]:
+    """Merge overlapping `(x1, y1, x2, y2)` rects into `(union_rect, sorted_member_indices)` groups."""
+    groups: List[Tuple[Tuple[int, int, int, int], List[int]]] = []
+    for i, rect in enumerate(rects):
+        members = [i]
+        merged = True
+        while merged:
+            merged = False
+            for g, (other, other_members) in enumerate(groups):
+                if other[0] < rect[2] and rect[0] < other[2] and other[1] < rect[3] and rect[1] < other[3]:
+                    rect = (
+                        min(rect[0], other[0]),
+                        min(rect[1], other[1]),
+                        max(rect[2], other[2]),
+                        max(rect[3], other[3]),
+                    )
+                    members += other_members
+                    del groups[g]
+                    merged = True
+                    break
+        groups.append((rect, sorted(members)))
+    return groups

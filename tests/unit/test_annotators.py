@@ -895,9 +895,39 @@ class TestHeatmapAnnotator:
             pf.annotate.heatmap(base.copy(), heat, accumulator=heat)
 
 
+class TestFastPaths:
+    def test_dense_mask_extending_outside_bbox_falls_back_cleanly(self):
+        base = np.full((160, 200, 3), 60, dtype=np.uint8)
+        m = np.zeros((160, 200), dtype=bool)
+        # Mask extends well outside bbox [20, 20, 50, 50]
+        m[30:90, 30:110] = True
+        dets = pf.Detections([pf.Detection(bbox=[20, 20, 50, 50], masks=[m], class_id=0)])
 
+        out_mask = pf.annotate.mask(base.copy(), dets, opacity=0.5, colors=[(255, 0, 0)])
+        assert not np.array_equal(out_mask[80, 100], base[80, 100])  # outside bbox, inside mask
+        assert np.array_equal(out_mask[10, 10], base[10, 10])        # outside both
 
+        out_spot = pf.annotate.spotlight(base.copy(), dets, dim=0.5)
+        assert np.array_equal(out_spot[80, 100], base[80, 100])      # preserved outside bbox
+        assert out_spot[10, 10, 0] < base[10, 10, 0]                 # dimmed outside mask
 
+        out_glow = pf.annotate.glow(base.copy(), dets, radius=10, colors=[(0, 255, 0)])
+        assert out_glow[89, 109, 1] > base[89, 109, 1]               # glow reaches outer mask edge
 
+    def test_hershey_fast_path_and_rounded_pill_corners(self):
+        base = np.full((160, 240, 3), 40, dtype=np.uint8)
+        dets = pf.Detections([pf.Detection(bbox=[30, 50, 140, 120], class_name="car", confidence=0.9, class_id=0)])
 
-
+        single = pf.annotate.label(
+            base.copy(), dets, texts=["car 0.90"], font="hershey", border_radius=0, bg_opacity=1.0
+        )
+        multi = pf.annotate.label(
+            base.copy(), dets, texts=["car 0.90\nline 2"], font="hershey", border_radius=0, bg_opacity=1.0
+        )
+        rounded = pf.annotate.label(
+            base.copy(), dets, texts=["car 0.90"], font="hershey", border_radius=6, bg_opacity=1.0
+        )
+        assert marked(base, single) > 0
+        assert marked(base, multi) > marked(base, single)
+        # Rounded corners leave the 4 extreme corner pixels closer to background than sharp rect
+        assert marked(base, rounded) < marked(base, single)

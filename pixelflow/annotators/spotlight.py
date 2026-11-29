@@ -6,7 +6,7 @@ if TYPE_CHECKING:
 import cv2
 import numpy as np
 
-from ._effects import _choose_bloom_scale, _extract_contours
+from ._effects import _choose_bloom_scale, _extract_contours, _mask_roi_bounds
 
 
 def _tone_background(src: np.ndarray, dim: float, desaturate: float) -> np.ndarray:
@@ -78,7 +78,10 @@ def spotlight(
             drew_raster = False
             for m in det.masks:
                 if isinstance(m, np.ndarray) and m.ndim == 2 and m.shape[:2] == (h, w):
-                    fg[m > 0] = 255
+                    bounds = _mask_roi_bounds(m, det.bbox, h, w)
+                    if bounds is not None:
+                        rx1, ry1, rx2, ry2 = bounds
+                        fg[ry1:ry2, rx1:rx2][m[ry1:ry2, rx1:rx2].astype(bool, copy=False)] = 255
                     drew_raster = True
                     has_poly = True
                     has_any = True

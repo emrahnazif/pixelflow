@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Point-only zone strategies skip allocating a Shapely `box` per detection**, avoiding unnecessary geometry work on every frame.
 - **`TimeTracker` now tracks continuous zone dwell time, stops growing `total_time` after an object disappears, and reports `since_line_crossing` on frames after a crossing.** Leaving a zone resets that zone's timer on re-entry; `get_tracker_stats(id)["total_time"]` measures up to the object's last sighting rather than the current frame; `get_detailed_stats` reports elapsed time since recorded crossings even after `detection.line_crossings` clears on later frames.
 - **Filter chains share raster masks, `remove_duplicates` / `filter_overlapping` / `SlicedInference` use vectorized NumPy IoU, and `Zone` caches a Shapely prepared polygon.** `SlicedInference` also preserves distinct overlapping OCR detections when `class_id` is `None` and `text` differs.
+- **Dense-mask and label annotators now use bbox-scoped fast paths:** `glow`, `spotlight`, and `mask` crop full-frame binary masks to each detection's bounding box (falling back to the mask's own bounds when the box is missing or too small), `mask` blends each cluster of overlapping masks once inside its own rectangle, opaque sharp labels fill their background with a single OpenCV rectangle, and opaque rounded labels blend only their four corner patches instead of the whole label.
 
 ### Removed
 

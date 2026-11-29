@@ -187,10 +187,27 @@ def _draw_pill(
     mx1, my1 = rx1 - x, ry1 - y
     mx2, my2 = mx1 + (rx2 - rx1), my1 + (ry2 - ry1)
 
-    # Fast path: opaque sharp rectangle without blur
-    if radius <= 0 and opacity >= 1.0 and not blur_bg:
-        roi[:] = bg_color[:3]
-        return
+    if opacity >= 1.0 and not blur_bg:
+        bg = bg_color[:3]
+        r = max(0, min(radius, width // 2, height // 2))
+        # Opaque sharp rectangle: one OpenCV fill.
+        if r == 0:
+            cv2.rectangle(image, (rx1, ry1), (rx2 - 1, ry2 - 1), bg, -1)
+            return
+        # Unclipped opaque rounded pill: fill the interior with OpenCV and alpha-blend
+        # only the four r x r corners.
+        if (rx1, ry1, rx2, ry2) == (x, y, x + width, y + height):
+            if height > 2 * r:
+                cv2.rectangle(image, (x, y + r), (x + width - 1, y + height - r - 1), bg, -1)
+            if width > 2 * r:
+                cv2.rectangle(image, (x + r, y), (x + width - r - 1, y + height - 1), bg, -1)
+            corners = _rounded_rect_mask(2 * r, 2 * r, r)
+            x2, y2 = x + width - r, y + height - r
+            _alpha_blend_solid(image[y : y + r, x : x + r], bg, corners[:r, :r])
+            _alpha_blend_solid(image[y : y + r, x2 : x2 + r], bg, corners[:r, r:])
+            _alpha_blend_solid(image[y2 : y2 + r, x : x + r], bg, corners[r:, :r])
+            _alpha_blend_solid(image[y2 : y2 + r, x2 : x2 + r], bg, corners[r:, r:])
+            return
 
     shape_mask = _rounded_rect_mask(width, height, radius)[my1:my2, mx1:mx2] if radius > 0 else None
 

@@ -150,9 +150,9 @@ def label(
         resolved_scale = font_scale
         hershey_thickness = max(1, int(round(font_scale * 2)))
 
-    resolved_size = _resolve_font_size(image, font, font_size=font_size, font_scale=font_scale)
-    resolved_opacity = (0.55 if blur_bg else 1.0) if bg_opacity is None else bg_opacity
     use_hershey = _is_hershey(font)
+    resolved_size = 0 if use_hershey else _resolve_font_size(image, font, font_size=font_size, font_scale=font_scale)
+    resolved_opacity = (0.55 if blur_bg else 1.0) if bg_opacity is None else bg_opacity
 
     if texts is None:
         texts = []
@@ -193,8 +193,8 @@ def label(
             continue
 
         x1, y1, x2, y2 = map(int, bbox)
-        lines = text.split("\n")
 
+        lines = text.split("\n")
         max_width, total_text_height, items = _measure_lines(
             lines,
             font=font,
