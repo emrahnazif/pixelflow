@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-06
+
+PixelFlow now reads and writes labelled datasets: `pf.datasets` opens COCO, YOLO, Pascal VOC
+and class-folder datasets as `Detections`, and writes COCO and YOLO. To keep every part of a
+labelled object, `Detection.segments` is now always a list of polygons, which is a breaking
+change for code that read it as a single polygon. The release also adds new effects
+(`glow`, `trail`, `spotlight`, `contour_rings`, `heatmap`), TrueType labels, and
+`filter_by_class_name`, and `pf.from_falcon_perception` no longer needs pycocotools.
+
 ### Changed
 
 - **Breaking: `Detection.segments` is now always a list of polygon parts, `[[[x, y], ...], ...]`, even when an object has one part.** An object split in two by occlusion, or stored as several polygons in COCO, keeps every part instead of only one. Code that read `det.segments` as one polygon now reads `det.segments[0]`, which is the largest part after `masks_to_segments()`. Setting a single polygon still works: `[[x, y], ...]` is wrapped as one part, so JSON saved by earlier versions loads unchanged. `masks_to_segments()` traces every separate region of a mask, largest first, `pf.annotate.polygon`, `glow`, `spotlight` and `contour_rings` draw every part, and transforms move every part. `pf.mask_to_polygon` still returns the largest region as one polygon. `pf.from_florence2` segmentation results now keep their polygon parts in `segments` only, and leave `masks` empty: before, `masks` held a second copy of the parts because `segments` could not.
