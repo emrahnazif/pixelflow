@@ -9,7 +9,7 @@ from pixelflow.validators import (validate_bbox,
                                   validate_segments,
                                   round_coord,
                                   round_to_decimal)
-from pixelflow.masks import mask_to_polygon, shift_masks, simplify_polygon
+from pixelflow.masks import select_rasters, shift_masks, simplify_polygon, trace_regions
 from pixelflow.serialization import constructor_fields, own
 from typing import (Callable, Iterable, List,
                     Iterator, Optional, Tuple, Union, Any, Dict)
@@ -84,6 +84,7 @@ class Detection:
 
     `bbox` and `segments` are validated and rounded to 2 decimals on assignment
     (invalid boxes become `None`); `confidence` is rounded to `CONFIDENCE_DECIMALS`.
+    `segments` is a list of polygon parts `[[[x, y], ...], ...]`; a single polygon is wrapped as one part.
     """
     
     def __init__(self,
@@ -131,7 +132,7 @@ class Detection:
         self._bbox = validate_bbox(value)
 
     @property
-    def segments(self) -> Optional[List[List[float]]]:
+    def segments(self) -> Optional[List[List[List[float]]]]:
         return self._segments
 
     @segments.setter
@@ -257,22 +258,19 @@ class Detection:
     def masks_to_segments(self, tolerance: float = 1.5, keep_masks: bool = True) -> bool:
         """Trace 2D raster masks in `masks` into `segments` in-place; return whether `segments` was set.
 
-        Multiple same-shape rasters are OR-merged before tracing; set `keep_masks=False` to drop them.
+        Each separate region becomes one polygon part, largest first. Multiple same-shape rasters
+        are OR-merged before tracing; set `keep_masks=False` to drop them.
         """
-        if not self.masks:
-            return False
-
         # Only a 2D raster can be traced; stacked or multi-channel arrays are left alone.
-        rasters = [m for m in self.masks if _is_raster_mask(m) and m.ndim == 2]
+        rasters = select_rasters(self.masks)
         if not rasters:
             return False
-        rasters = [m for m in rasters if m.shape == rasters[0].shape]
 
-        polygon = mask_to_polygon(np.logical_or.reduce(rasters), tolerance=tolerance)
-        if polygon is None:
+        polygons = trace_regions(np.logical_or.reduce(rasters), tolerance=tolerance)
+        if not polygons:
             return False
 
-        self.segments = polygon
+        self.segments = polygons
         if not keep_masks:
             converted = {id(m) for m in rasters}
             self.masks = [m for m in self.masks if id(m) not in converted] or None
@@ -289,7 +287,7 @@ class Detection:
         if self.keypoints:
             self.keypoints = [kp.with_xy(kp.x + dx, kp.y + dy) for kp in self.keypoints]
         if self.segments:
-            self.segments = [[x + dx, y + dy] for x, y in self.segments]
+            self.segments = [[[x + dx, y + dy] for x, y in part] for part in self.segments]
         self.masks = shift_masks(self.masks, dx, dy, canvas_shape)
         return self
 
@@ -320,7 +318,8 @@ class Detection:
         # re-running validate_bbox: transforms copy then rewrite, and paying
         # for validation twice per detection showed up on their hot path.
         duplicate._bbox = self._bbox.copy() if self._bbox else None
-        duplicate._segments = [p.copy() for p in self._segments] if self._segments else None
+        duplicate._segments = ([[p.copy() for p in part] for part in self._segments]
+                               if self._segments else None)
         return duplicate
 
 

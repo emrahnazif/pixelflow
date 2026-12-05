@@ -102,7 +102,7 @@ def _inverse_flip_horizontal(detection, metadata):
 
     # Transform segments
     if detection.segments is not None:
-        detection.segments = [[w - x, y] for x, y in detection.segments]
+        detection.segments = [[[w - x, y] for x, y in part] for part in detection.segments]
 
     # Transform masks
     if detection.masks is not None:
@@ -139,7 +139,7 @@ def _inverse_flip_vertical(detection, metadata):
 
     # Transform segments
     if detection.segments is not None:
-        detection.segments = [[x, h - y] for x, y in detection.segments]
+        detection.segments = [[[x, h - y] for x, y in part] for part in detection.segments]
 
     # Transform masks
     if detection.masks is not None:

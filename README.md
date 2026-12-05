@@ -105,6 +105,8 @@ detections.masks_to_segments(keep_masks=False)            # ...and drops the ras
 polygon = pf.mask_to_polygon(mask)                        # or one mask at a time
 ```
 
+`det.segments` is a list of polygons, one per separate part of the object.
+
 ### Classifications - When the Model Only Names
 
 A classifier localises nothing, so its result carries no geometry at all:

@@ -287,6 +287,21 @@ class TestShapeAnnotators:
         thick = marked(before, pf.annotate.polygon(before.copy(), self._with_segments(), thickness=5))
         assert thick > thin
 
+    def test_polygon_draws_every_part_of_a_split_object(self):
+        before = canvas()
+        result = detections([BOX])
+        result[0].segments = [[[90, 70], [120, 70], [120, 100]], [[160, 130], [190, 130], [190, 160]]]
+        after = pf.annotate.polygon(before.copy(), result)
+        changed = np.any(before != after, axis=2)
+        assert changed[70:101, 90:121].any() and changed[130:161, 160:191].any()
+
+    def test_effect_shapes_include_every_segment_part(self):
+        from pixelflow.annotators._effects import _extract_contours
+        det = pf.Detection(bbox=[0, 0, 50, 50],
+                           segments=[[[0, 0], [10, 0], [10, 10]], [[30, 30], [50, 30], [50, 50]]])
+        kind, polys = _extract_contours(det, "auto", (100, 100))
+        assert kind == "poly" and len(polys) == 2
+
     def test_polygon_without_segments_draws_nothing(self):
         before = canvas()
         assert np.array_equal(pf.annotate.polygon(before.copy(), detections([BOX])), before)

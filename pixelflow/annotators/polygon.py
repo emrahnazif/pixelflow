@@ -33,10 +33,9 @@ def polygon(
         if not result.segments:
             continue
 
-        # Convert the points to a NumPy array and reshape for OpenCV
-        polygon = np.array(result.segments, dtype=np.int32).reshape((-1, 1, 2))
-        # Draw the polygon on the canvas
+        # One closed outline per part; every part of an object shares its colour.
+        polygons = [np.array(part, dtype=np.int32).reshape((-1, 1, 2)) for part in result.segments]
         color = _get_color_for_prediction(result, colors, color_by=color_by, index=idx)
-        cv2.polylines(image, [polygon], isClosed=True, color=color, thickness=thickness)
+        cv2.polylines(image, polygons, isClosed=True, color=color, thickness=thickness)
 
     return image

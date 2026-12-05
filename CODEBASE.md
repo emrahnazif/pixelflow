@@ -28,6 +28,7 @@ Last verified against `main` (1002 passed / 2 skipped in ~2.1s via `.venv/bin/py
    - Coordinates (`bbox`, `KeyPoint`, `segments`) round to `COORD_DECIMALS = 2`.
    - Confidences round to `CONFIDENCE_DECIMALS = 3`.
    - `Detection.bbox` and `Detection.segments` are validating property setters.
+   - `Detection.segments` is always a list of polygon parts `[[[x, y], ...], ...]` or `None`; a single polygon assigned to it is wrapped as one part. Code that walks segments iterates parts.
 4. **Pixel-corner polygon convention** (`pixelflow/masks.py`):
    - Pixel `(row i, col j)` spans `x in [j, j+1]`, `y in [i, i+1]`. `mask_to_polygon` traces pixel corners and pins extreme vertices so polygon bbox == mask bbox.
 5. **Lazy `tracker` import** (`pixelflow/__init__.py`):
@@ -55,9 +56,9 @@ Last verified against `main` (1002 passed / 2 skipped in ~2.1s via `.venv/bin/py
 | `classifications/` | `Classification`, `Classifications`, converters | `from_scores`, `from_ultralytics_classification`. `top1`, `top_k(n)`, `filter_by_confidence`, `to_json(indent=4)`, slicing returns `Classifications`. |
 | `arrays.py` | Shared tensor/list → numpy & IoU helpers | `to_numpy()` (detaches torch tensors, passes `None` through), pure-NumPy `box_iou_batch`, `box_ios_batch` (used by `filters.py` and `slicer.py` without loading `scipy`). |
 | `labels.py` | Shared class/keypoint name resolution | `get_label_info`, `build_name_index`. Supports `List[str]`, `Dict[int, str]`, `List[dict]` (`id`, `name`, `keypoints`). Never invents names. |
-| `validators.py` | Shared precision & geometry validation | `round_coord`, `validate_bbox`, `validate_segments`, `round_to_decimal`. |
+| `validators.py` | Shared precision & geometry validation | `round_coord`, `validate_bbox`, `validate_polygon` (one polygon), `validate_segments` (list of parts), `round_to_decimal`. |
 | `serialization.py` | Shared `from_dict` machinery | `constructor_fields`, `own`. |
-| `masks.py` | Mask geometry & shifting | `mask_to_polygon`, `simplify_polygon` (OpenCV), `shift_masks` (handles negative offsets & clipping). |
+| `masks.py` | Mask geometry & shifting | `mask_to_polygon` (largest region), `trace_regions` (every region, largest first), `simplify_polygon` (OpenCV), `shift_masks` (handles negative offsets & clipping). |
 | `media.py` | Image/video/camera I/O & display | `VideoReader` (`stride`, `start`, `rate`, `read_frame`, `timestamps`, `frame_number`, `frame_time`), `CameraStream`, `VideoWriter`, `read_image`, `save_image`, `encode_image`, `read_video`, `display_image`, `display_video`, `close_display`, `to_pil`, `from_pil`. |
 | `colors.py` | Color palettes & assignment | `DEFAULT_PALETTE`, `VIBRANT_PALETTE`, `PASTEL_PALETTE`, `PALETTES`, `_get_color_for_prediction(..., color_by='class'|'track'|'instance', index=0)`, `_color_for_id` (golden-ratio HSV via CRC32). |
 | `annotators/` | Functional in-place drawing (`pf.annotate.*`) | Exported: `AVAILABLE_FONTS`, `anchors`, `box`, `classification`, `contour_rings`, `filled_box`, `glow`, `heatmap`, `label`, `mask`, `keypoint`, `keypoint_skeleton`, `blur`, `pixelate`, `oval`, `polygon`, `spotlight`, `trail`, `zones`, `crossing`, `crossings` (`**kwargs` forwarded). All detection annotators accept `color_by`. Shared cached TrueType Unicode sprite & ROI pill engine in `_text.py` (7 bundled SIL OFL 1.1 fonts in `fonts/` + custom `.ttf`/`.otf` + `'hershey'`); shared quarter-res bloom & contour helpers in `_effects.py`. Shared helpers in `utils.py`. |

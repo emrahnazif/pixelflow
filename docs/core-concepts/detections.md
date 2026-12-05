@@ -50,7 +50,7 @@ empty list). The last fields are filled later, by the PixelFlow step named in th
 | `class_id` | The class number from the model | the converter |
 | `class_name` | The class name, such as `"Person"`, when the model or the `labels` you pass gives one | the converter |
 | `masks` | Segmentation masks, from segmentation models | the converter |
-| `segments` | The object's outline as one polygon, `[[x, y], ...]` | the converter, or `masks_to_segments()` |
+| `segments` | The object's outline as a list of polygons, `[[[x, y], ...], ...]`: one polygon per separate part of the object | the converter, or `masks_to_segments()` |
 | `keypoints` | Landmarks as `KeyPoint` objects (`x`, `y`, `id`, `name`, `confidence`), from pose models | the converter |
 | `text` | Text the model produced for this object: what an OCR model read, or a caption | the converter |
 | `tracker_id` | The same number for the same object in every frame of a video | [the tracker](/docs/tracking/tracker.md) |
@@ -88,16 +88,23 @@ print(mask.shape, mask.dtype, mask.sum())
 
 A full-size mask per object takes memory and cannot be written to JSON as it is. When you need
 the outline instead, for example to store it or send it to a web page, `masks_to_segments()`
-traces each mask into a polygon and stores it in `segments`:
+traces each mask into polygons and stores them in `segments`:
 
 ```python
 detections.masks_to_segments()
-print(len(person.segments), person.segments[:3])
+outline = person.segments[0]
+print(len(outline), outline[:3])
 ```
 
 ```text
 105 [[15.0, 685.0], [15.0, 700.0], [19.0, 718.0]]
 ```
+
+`segments` is always a list of polygons, because one object can show as several separate parts:
+a person half hidden behind a pole is two regions in the mask. Each region becomes one polygon,
+largest first, so `segments[0]` is the main outline and `len(detection.segments)` is the number
+of parts. When you set `segments` yourself, a single polygon `[[x, y], ...]` is accepted and
+stored as one part.
 
 Pass `keep_masks=False` to drop the masks once they are traced, and `tolerance` (in pixels,
 default 1.5) to trade outline detail for fewer points.

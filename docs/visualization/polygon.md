@@ -26,7 +26,8 @@ pf.save_image("street-outlines.jpg", image)
 
 ![Colored lines tracing the edges of the people, motorcycles and an umbrella in a street photo](/docs/assets/annotate-polygon.jpg)
 
-`polygon` draws each detection's `segments`, its outline as `[[x, y], ...]` points. Mayaku gives
+`polygon` draws each detection's `segments`: every polygon in it, so an object split into several
+parts gets an outline around each part, all in the same color. Mayaku gives
 masks, so `masks_to_segments()` traces an outline from each mask first. Some converters fill
 `segments` directly, such as `from_ultralytics` for segmentation models and `from_easyocr` for
 text: those need no extra step. Detections without an outline are skipped.

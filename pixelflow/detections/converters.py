@@ -6,7 +6,7 @@ import numpy as np
 from typing import (List, Dict, Any, Union, Optional)
 from pixelflow.arrays import to_numpy
 from pixelflow.labels import build_name_index, get_label_info
-from pixelflow.validators import round_coord, validate_segments
+from pixelflow.validators import round_coord, validate_polygon
 
 __all__ = [
     "from_arrays",
@@ -46,10 +46,10 @@ def _detection_from_quad(quad, text, confidence=None):
     from .detections import Detection
 
     detection = Detection(segments=quad, text=text, confidence=confidence)
-    if detection.segments is None or len(detection.segments) != 4:
+    if detection.segments is None or len(detection.segments) != 1 or len(detection.segments[0]) != 4:
         return None
 
-    detection.bbox = _hull_bbox(detection.segments)
+    detection.bbox = _hull_bbox(detection.segments[0])
     return detection
 
 
@@ -218,8 +218,7 @@ def from_florence2(
             detection = Detection(
                 # The hull spans every polygon of the instance, not just the first.
                 bbox=_hull_bbox([p for poly in all_polygons for p in poly]),
-                segments=all_polygons[0],  # segments holds a single polygon
-                masks=all_polygons,        # masks keeps every part
+                segments=all_polygons,  # every part of the instance
                 confidence=1.0,
                 **_florence2_label_fields(label, label_to_id, names_a_class)
             )
@@ -463,7 +462,7 @@ def from_ultralytics(ultralytics_results: Union[Any, List[Any]], labels=None):
     det_masks = None
     det_segments = None
     if has_masks:
-        det_segments = [validate_segments(poly) for poly in result.masks.xy]
+        det_segments = [validate_polygon(poly) for poly in result.masks.xy]
         if hasattr(result.masks, 'data'):
             binary_masks = result.masks.data.cpu().numpy()
             orig_shape = getattr(result.masks, 'orig_shape', None) or getattr(result, 'orig_shape', None)

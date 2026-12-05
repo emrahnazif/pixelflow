@@ -243,7 +243,7 @@ car 0.78 [300.0, 120.0, 520.0, 330.0]
 | `class_ids` | `(N,)` | optional: leave it out for a model that finds things without naming them |
 | `masks` | `(N, H, W)` | optional, turned into boolean masks |
 | `keypoints` | `(N, K, 3)` | optional, `(x, y, score)` per keypoint |
-| `segments` | `N` polygons | optional |
+| `segments` | `N` outlines | optional, each one polygon `[[x, y], ...]` or a list of polygon parts |
 | `texts` | `(N,)` | optional, text per detection |
 | `tracker_ids` | `(N,)` | optional, integer tracker id per detection |
 | `labels` | | optional class and keypoint names, as above |

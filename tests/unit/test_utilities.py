@@ -1422,14 +1422,28 @@ class TestValidators:
             "abc",
             [[1, 2], [3]],                    # ragged
             [[1, 2], [float("nan"), 3]],
-            [[[1, 2], [3, 4]], [[5, 6], [7, 8]]],  # several polygons, not one
+            [[[1, 2, 3]], [[1, 2], [float("nan"), 3]]],  # every part invalid
         ],
     )
     def test_validate_segments_rejects_non_polygons(self, bad):
-        """Anything that is not one polygon of (x, y) points degrades to None."""
+        """Anything that is not polygons of (x, y) points degrades to None."""
         from pixelflow.validators import validate_segments
 
         assert validate_segments(bad) is None
+
+    def test_validate_segments_wraps_one_polygon_as_one_part(self):
+        from pixelflow.validators import validate_segments
+
+        assert validate_segments([[1, 2], [3, 4.004]]) == [[[1.0, 2.0], [3.0, 4.0]]]
+        assert validate_segments(np.array([[1, 2], [3, 4]])) == [[[1.0, 2.0], [3.0, 4.0]]]
+
+    def test_validate_segments_keeps_every_part_and_drops_invalid_ones(self):
+        from pixelflow.validators import validate_segments
+
+        parts = [[[1, 2], [3, 4], [5, 6]], [[7, 8], [9, 10]], [[1, 2, 3]]]
+        assert validate_segments(parts) == [[[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]],
+                                            [[7.0, 8.0], [9.0, 10.0]]]
+        assert validate_segments(np.zeros((2, 4, 2))) == [[[0.0, 0.0]] * 4] * 2
 
     def test_round_to_decimal(self):
         """Test decimal rounding utility."""

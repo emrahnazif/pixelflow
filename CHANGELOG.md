@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `Detection.segments` is now always a list of polygon parts, `[[[x, y], ...], ...]`, even when an object has one part.** An object split in two by occlusion, or stored as several polygons in COCO, keeps every part instead of only one. Code that read `det.segments` as one polygon now reads `det.segments[0]`, which is the largest part after `masks_to_segments()`. Setting a single polygon still works: `[[x, y], ...]` is wrapped as one part, so JSON saved by earlier versions loads unchanged. `masks_to_segments()` traces every separate region of a mask, largest first, `pf.annotate.polygon`, `glow`, `spotlight` and `contour_rings` draw every part, and transforms move every part. `pf.mask_to_polygon` still returns the largest region as one polygon. `pf.from_florence2` segmentation results now keep their polygon parts in `segments` only, and leave `masks` empty: before, `masks` held a second copy of the parts because `segments` could not.
+
 ### Added
+
 
 - **`Detections.filter_by_class_name(class_names, case_sensitive=False, exclude=False)` filters detections by `class_name`**, case-insensitive by default, so closed-vocabulary and open-vocabulary models alike can be filtered by name without looking up numeric class IDs. `filter_by_class_id` stays strictly for `class_id` and now also accepts `exclude=True`. `remap_class_ids` accepts an optional `to_name` to assign a new `class_name` instead of clearing it to `None`.
 - **`pf.from_transformers` now converts Hugging Face Transformers outputs**, supporting both `pipeline("object-detection" | "zero-shot-object-detection" | "image-segmentation")` lists and `processor.post_process_object_detection` / `post_process_grounded_object_detection` dicts (DETR, RT-DETR, OWL-ViT, GroundingDINO).

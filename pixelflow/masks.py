@@ -3,7 +3,7 @@
 import cv2
 import numpy as np
 
-from pixelflow.validators import validate_segments
+from pixelflow.validators import validate_polygon
 
 __all__ = ["mask_to_polygon", "simplify_polygon"]
 
@@ -64,6 +64,20 @@ def mask_to_polygon(mask, tolerance: float = 1.5):
 
     Simplifies with Douglas-Peucker within `tolerance` px while pinning extreme vertices so the bbox stays exact.
     """
+    polygons = trace_regions(mask, tolerance, largest_only=True)
+    return polygons[0] if polygons else None
+
+
+def select_rasters(masks, shape=None):
+    """The 2D raster masks in `masks` of `shape` (default: the first raster's shape)."""
+    rasters = [m for m in masks or () if isinstance(m, np.ndarray) and m.ndim == 2]
+    if shape is None and rasters:
+        shape = rasters[0].shape
+    return [m for m in rasters if m.shape == tuple(shape)]
+
+
+def trace_regions(mask, tolerance: float = 1.5, largest_only: bool = False):
+    """Trace each 4-connected region of a 2D mask into a polygon, largest first (`[]` if empty)."""
     mask = np.asarray(mask)
     if mask.ndim != 2:
         raise ValueError(f"mask must be 2D (H, W), got shape {mask.shape}")
@@ -79,17 +93,25 @@ def mask_to_polygon(mask, tolerance: float = 1.5):
     # usually a small part of the image, and every later step costs by the pixel.
     left, top, width, height = cv2.boundingRect(binary)
     if width == 0:
-        return None
+        return []
     binary = binary[top:top + height, left:left + width]
 
     # Label 0 is the background, so the regions start at 1.
-    _, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=4)
-    largest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-    x, y, width, height = (int(v) for v in stats[largest, :4])
-    region = (labels[y:y + height, x:x + width] == largest).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=4)
+    # Stable sort, so equal-area regions keep OpenCV's raster order.
+    order = 1 + np.argsort(-stats[1:count, cv2.CC_STAT_AREA], kind="stable")
+    if largest_only:
+        order = order[:1]
 
-    outline = _simplify_outline(_trace_outline(region), 2.0 * tolerance)  # doubled, like the points
-    return validate_segments(outline / 2.0 + (left + x, top + y))
+    polygons = []
+    for label in order:
+        x, y, w, h = (int(v) for v in stats[label, :4])
+        region = (labels[y:y + h, x:x + w] == label).astype(np.uint8)
+        outline = _simplify_outline(_trace_outline(region), 2.0 * tolerance)  # doubled, like the points
+        polygon = validate_polygon(outline / 2.0 + (left + x, top + y))
+        if polygon is not None:
+            polygons.append(polygon)
+    return polygons
 
 
 def simplify_polygon(polygon_points, tolerance: float = 2.0, preserve_topology: bool = True):
@@ -102,9 +124,9 @@ def simplify_polygon(polygon_points, tolerance: float = 2.0, preserve_topology: 
         points = points[:-1]
     if len(points) > 3:
         # Douglas-Peucker only ever drops vertices, so the survivors are the caller's
-        # own points; validate_segments rounds the float32 artefacts back out of them.
+        # own points; validate_polygon rounds the float32 artefacts back out of them.
         points = cv2.approxPolyDP(points.reshape(-1, 1, 2), float(tolerance), True)[:, 0, :]
-    return validate_segments(points)
+    return validate_polygon(points)
 
 
 def shift_masks(masks, dx, dy, canvas_shape=None):

@@ -277,13 +277,32 @@ class TestDetection:
         the branches disagreed - one raised, one silently dropped the polygon.
         """
         det = pf.Detection(bbox=[0, 0, 60, 60], segments=raw)
-        assert det.segments == [[10.7, 20.3], [50.9, 60.4]]
+        assert det.segments == [[[10.7, 20.3], [50.9, 60.4]]]
+        # A list of parts is stored the same way, part by part.
+        assert pf.Detection(segments=[raw, raw]).segments == [[[10.7, 20.3], [50.9, 60.4]]] * 2
 
     def test_detection_segments_validate_on_reassignment(self):
         """Transforms rewrite this attribute, so writes validate like bbox writes."""
         det = pf.Detection(bbox=[0, 0, 60, 60], segments=[[1.0, 2.0]])
         det.segments = np.array([[10.7, 20.3]], dtype=np.float32)
-        assert det.segments == [[10.7, 20.3]]
+        assert det.segments == [[[10.7, 20.3]]]
+
+    def test_single_polygon_json_from_older_versions_still_loads(self):
+        """Results saved before segments held parts come back as one part."""
+        old = '[{"bbox": [0, 0, 10, 10], "segments": [[0, 0], [10, 0], [10, 10]]}]'
+        assert pf.Detections.from_json(old)[0].segments == [[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]]]
+
+    def test_segment_parts_round_trip_through_json(self):
+        det = pf.Detection(bbox=[0, 0, 14, 14],
+                           segments=[[[0, 0], [4, 0], [4, 4]], [[10, 10], [14, 10], [14, 14]]])
+        restored = pf.Detections.from_json(pf.Detections([det]).to_json())[0]
+        assert restored.segments == det.segments
+
+    def test_copy_does_not_share_segment_parts(self):
+        det = pf.Detection(segments=[[[0, 0], [4, 0], [4, 4]], [[10, 10], [14, 10], [14, 14]]])
+        twin = det.copy()
+        twin.segments[1][0][0] = 99.0
+        assert det.segments[1][0][0] == 10.0
 
     def test_detection_bbox_is_json_safe(self):
         """A validated bbox always survives a strict JSON encoder."""
@@ -688,7 +707,7 @@ class TestFromDict:
 
         restored = pf.Detections.from_json(stored).masks_to_segments()
 
-        assert sorted(restored[0].segments) == [[20.0, 10.0], [20.0, 40.0], [70.0, 10.0], [70.0, 40.0]]
+        assert sorted(restored[0].segments[0]) == [[20.0, 10.0], [20.0, 40.0], [70.0, 10.0], [70.0, 40.0]]
         assert len(restored.filter_by_confidence(0.5)) == 1
 
 
@@ -782,7 +801,7 @@ class TestDetectionsErgonomics:
         det = pf.Detection(
             bbox=[2, 1, 4, 3],
             keypoints=[pf.KeyPoint(x=3, y=2, id=0, name="nose")],
-            segments=[[2, 1], [4, 1], [4, 3], [2, 3]],
+            segments=[[[2, 1], [4, 1], [4, 3], [2, 3]], [[6, 6], [7, 6], [7, 7]]],
             masks=[mask],
         )
         dets = pf.Detections([det])
@@ -791,7 +810,8 @@ class TestDetectionsErgonomics:
         assert returned is dets
         assert det.bbox == [12.0, 21.0, 14.0, 23.0]
         assert (det.keypoints[0].x, det.keypoints[0].y) == (13.0, 22.0)
-        assert det.segments[0] == [12.0, 21.0]
+        assert det.segments[0][0] == [12.0, 21.0]
+        assert det.segments[1][0] == [16.0, 26.0]
         assert det.masks[0].shape == (40, 40)
         assert det.masks[0][21:23, 12:14].all()
         assert det.masks[0].sum() == 4

@@ -306,7 +306,7 @@ class TestSlicedInference:
             assert mask.shape == (480, 640)
             ys, xs = np.nonzero(mask)
             assert (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1) == (x1, y1, x2, y2)
-            assert detection.segments[0] == [x1, y1]
+            assert detection.segments[0][0] == [x1, y1]
             assert (detection.keypoints[0].x, detection.keypoints[0].y) == (x1 + 5, y1 + 5)
 
     def test_non_detections_return_raises(self):

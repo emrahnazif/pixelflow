@@ -47,13 +47,13 @@ def validate_bbox(bbox):
     return [x1, y1, x2, y2]
 
 
-def validate_segments(segments):
-    """Normalize a single `(N, 2)` polygon of finite points to `[[x, y], ...]` at `COORD_DECIMALS`, or `None`."""
-    if segments is None:
+def validate_polygon(points):
+    """Normalize one `(N, 2)` polygon of finite points to `[[x, y], ...]` at `COORD_DECIMALS`, or `None`."""
+    if points is None:
         return None
 
     try:
-        points = np.asarray(segments, dtype=float)
+        points = np.asarray(points, dtype=float)
     except (TypeError, ValueError):
         return None
 
@@ -65,6 +65,44 @@ def validate_segments(segments):
         return None
 
     return points.round(COORD_DECIMALS).tolist()
+
+
+def validate_segments(segments):
+    """Normalize to a list of polygon parts `[[[x, y], ...], ...]`, or `None`.
+
+    A single polygon `[[x, y], ...]` is wrapped as one part; invalid parts are dropped.
+    """
+    if segments is None or isinstance(segments, (str, bytes)):
+        return None
+
+    # A regular array is either one polygon (N, 2) or equal-length parts (P, N, 2).
+    if isinstance(segments, np.ndarray):
+        if segments.ndim == 2:
+            parts = [segments]
+        elif segments.ndim == 3:
+            parts = list(segments)
+        else:
+            return None
+    else:
+        try:
+            parts = list(segments)
+        except TypeError:
+            return None
+        if not parts:
+            return None
+        # One polygon is a list of points, so its first element's first element is a number.
+        # Looking that deep only, rather than at np.ndim(parts[0]), keeps a whole polygon
+        # from being converted to an array just to count its dimensions.
+        first = parts[0]
+        try:
+            is_point = first.ndim == 1 if isinstance(first, np.ndarray) else np.ndim(first[0]) == 0
+        except (TypeError, IndexError, ValueError):
+            return None
+        if is_point:
+            parts = [segments]
+
+    polygons = [polygon for polygon in map(validate_polygon, parts) if polygon is not None]
+    return polygons or None
 
 
 def round_to_decimal(value, decimals: int = CONFIDENCE_DECIMALS):

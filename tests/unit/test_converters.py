@@ -141,7 +141,7 @@ class TestFlorence2Converter:
         )
 
         assert len(detections) == 1
-        assert detections[0].segments[0] == [10.7, 20.3]
+        assert detections[0].segments[0][0] == [10.7, 20.3]
         # bbox is the axis-aligned hull of the polygon.
         assert detections[0].bbox == [10.7, 20.3, 50.9, 60.4]
 
@@ -172,7 +172,8 @@ class TestFlorence2Converter:
         detections = pf.from_florence2(parsed, task_prompt="<SEG>")
 
         assert len(detections) == 1
-        assert len(detections[0].masks) == 2
+        assert len(detections[0].segments) == 2
+        assert detections[0].masks is None  # the parts are not stored twice
         # bbox spans both parts rather than just the first.
         assert detections[0].bbox == [0, 0, 100, 100]
 
@@ -238,7 +239,7 @@ class TestFlorence2Converter:
 
         assert len(detections) == 1
         assert detections[0].text == "Main St"
-        assert detections[0].segments == [[12, 22], [115, 15], [118, 48], [15, 55]]
+        assert detections[0].segments == [[[12, 22], [115, 15], [118, 48], [15, 55]]]
         # bbox is the axis-aligned hull, so zones and filters keep working.
         assert detections[0].bbox == [12, 15, 118, 55]
         assert detections[0].class_name is None
@@ -345,7 +346,7 @@ class TestUltralyticsConverter:
 
         detections = pf.from_ultralytics([result])
 
-        assert detections[0].segments[0] == [10.7, 20.3]
+        assert detections[0].segments[0][0] == [10.7, 20.3]
 
     def test_from_ultralytics_with_labels(self, mock_ultralytics_result):
         """Test that labels parameter overrides result.names."""
@@ -391,7 +392,7 @@ class TestUltralyticsConverter:
         detections = pf.from_ultralytics([result])
         assert len(detections) == 1
         assert detections[0].bbox == [10.0, 20.0, 110.0, 80.0]
-        assert detections[0].segments == [[15.0, 20.0], [110.0, 30.0], [105.0, 80.0], [10.0, 70.0]]
+        assert detections[0].segments == [[[15.0, 20.0], [110.0, 30.0], [105.0, 80.0], [10.0, 70.0]]]
         assert detections[0].class_id == 1
         assert detections[0].class_name == "ship"
         assert detections[0].tracker_id == 5
@@ -961,8 +962,8 @@ class TestArraysConverter:
             segments=quads,
         )
         assert [d.text for d in detections] == ["Hello", "world"]
-        assert [len(d.segments) for d in detections] == [4, 4]
-        assert detections[0].segments[1] == [110.0, 22.0]
+        assert [len(d.segments[0]) for d in detections] == [4, 4]
+        assert detections[0].segments[0][1] == [110.0, 22.0]
 
     def test_class_ids_are_optional(self):
         """OCR reads content; it does not pick a class out of a vocabulary."""
@@ -997,7 +998,7 @@ class TestArraysConverter:
         )
         payload = detections[0].to_dict()
         assert payload["text"] == "Hello"
-        assert len(payload["segments"]) == 4
+        assert len(payload["segments"][0]) == 4
 
     def test_mismatched_texts_and_segments_raise(self):
         with pytest.raises(ValueError, match="texts describes 1"):
@@ -1102,7 +1103,7 @@ class TestEasyOCRConverter:
         """The corners are kept as read, not collapsed into the xyxy hull."""
         detections = pf.from_easyocr([ROTATED])
 
-        assert detections[0].segments == [[12, 22], [115, 15], [118, 48], [15, 55]]
+        assert detections[0].segments == [[[12, 22], [115, 15], [118, 48], [15, 55]]]
 
     def test_no_class_is_invented(self):
         """OCR reads content; it does not pick a class out of a vocabulary."""
@@ -1117,7 +1118,7 @@ class TestEasyOCRConverter:
                 [np.int32(118), np.int32(48)], [np.int32(15), np.int32(55)]]
         detections = pf.from_easyocr([(quad, "Main St", np.float32(0.74))])
 
-        assert detections[0].segments == [[12, 22], [115, 15], [118, 48], [15, 55]]
+        assert detections[0].segments == [[[12, 22], [115, 15], [118, 48], [15, 55]]]
         assert isinstance(detections[0].bbox[0], float)
 
     def test_empty_results(self):
@@ -1183,7 +1184,7 @@ class TestEasyOCRConverter:
 
         _, rotated = pf.transforms.rotate_detections(image, detections, 30)
 
-        assert len(rotated[0].segments) == 4
+        assert len(rotated[0].segments[0]) == 4
         assert rotated[0].segments != detections[0].segments
         assert rotated[0].text == "Main St"
 

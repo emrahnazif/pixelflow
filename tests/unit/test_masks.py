@@ -11,12 +11,12 @@ import pytest
 
 import pixelflow as pf
 from pixelflow.masks import simplify_polygon
-from pixelflow.validators import validate_segments
+from pixelflow.validators import validate_polygon
 
 
 def polygon_bbox(polygon):
-    """Axis-aligned box around a polygon, as [x1, y1, x2, y2]."""
-    points = np.asarray(polygon)
+    """Axis-aligned box around a polygon or a list of polygon parts, as [x1, y1, x2, y2]."""
+    points = np.asarray([p for part in polygon for p in part] if np.ndim(polygon[0]) == 2 else polygon)
     return [points[:, 0].min(), points[:, 1].min(), points[:, 0].max(), points[:, 1].max()]
 
 
@@ -161,15 +161,15 @@ class TestMaskToPolygon:
         assert pf.mask_to_polygon(mask.astype(np.uint8) * 255) == pf.mask_to_polygon(mask)
 
     def test_output_is_already_in_segments_form(self):
-        """Plain [[x, y], ...] floats that validate_segments leaves untouched."""
+        """Plain [[x, y], ...] floats that validate_polygon leaves untouched."""
         mask = np.zeros((200, 300), dtype=np.uint8)
         cv2.ellipse(mask, (150, 100), (90, 60), 20, 0, 360, 1, -1)
 
         polygon = pf.mask_to_polygon(mask, tolerance=0.5)
 
-        assert validate_segments(polygon) == polygon
+        assert validate_polygon(polygon) == polygon
         assert all(type(value) is float for point in polygon for value in point)
-        assert pf.Detection(segments=polygon).segments == polygon
+        assert pf.Detection(segments=polygon).segments == [polygon]
 
     def test_rejects_bad_input(self):
         with pytest.raises(ValueError, match="2D"):
@@ -236,7 +236,7 @@ class TestMasksToSegments:
         assert returned is detections
         assert len(detections) == 3
         for i, detection in enumerate(detections):
-            assert detection.segments == pf.mask_to_polygon(masks[i])
+            assert detection.segments == [pf.mask_to_polygon(masks[i])]
             assert polygon_bbox(detection.segments) == detection.bbox == boxes[i].tolist()
             assert np.array_equal(detection.masks[0], masks[i])
         assert [d.class_id for d in detections] == [2, 0, 1]
@@ -256,8 +256,8 @@ class TestMasksToSegments:
 
         detections.masks_to_segments(tolerance=0)
 
-        assert detections[2].segments == pf.mask_to_polygon(masks[2], tolerance=0)
-        assert len(detections[2].segments) > len(pf.mask_to_polygon(masks[2]))
+        assert detections[2].segments == [pf.mask_to_polygon(masks[2], tolerance=0)]
+        assert len(detections[2].segments[0]) > len(pf.mask_to_polygon(masks[2]))
 
     def test_empty_mask_leaves_the_detection_unchanged(self):
         empty = np.zeros((50, 50), dtype=bool)
@@ -275,7 +275,7 @@ class TestMasksToSegments:
         assert with_polygon.masks_to_segments(keep_masks=False) is False
         assert without_mask.masks_to_segments() is False
         assert with_polygon.masks == [quad]
-        assert with_polygon.segments == without_mask.segments == quad
+        assert with_polygon.segments == without_mask.segments == [quad]
 
     def test_raster_replaces_existing_segments(self):
         """A model's own approximate polygon gives way to the exact outline."""
@@ -296,7 +296,22 @@ class TestMasksToSegments:
 
         detection.masks_to_segments()
 
+        assert len(detection.segments) == 1  # touching rasters merge into one region
         assert polygon_bbox(detection.segments) == [5, 10, 35, 20]
+
+    def test_separate_regions_become_parts_largest_first(self):
+        """An object split by occlusion keeps every part, so no geometry is lost."""
+        mask = np.zeros((60, 60), dtype=bool)
+        mask[5:10, 5:10] = True      # small part, first in raster order
+        mask[20:50, 20:50] = True    # large part
+        detection = pf.Detection(bbox=[5, 5, 50, 50], masks=[mask])
+
+        assert detection.masks_to_segments() is True
+
+        assert len(detection.segments) == 2
+        assert polygon_bbox(detection.segments[0]) == [20, 20, 50, 50]
+        assert polygon_bbox(detection.segments[1]) == [5, 5, 10, 10]
+        assert detection.segments[0] == pf.mask_to_polygon(mask)
 
     def test_result_survives_serialization(self):
         detections, _, _ = segmentation_result()
@@ -356,3 +371,4 @@ class TestSimplify:
 
         assert detection.masks[0] is raster
         assert len(detection.masks[1]) == 4
+

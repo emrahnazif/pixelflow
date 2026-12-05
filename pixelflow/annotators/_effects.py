@@ -139,10 +139,12 @@ def _extract_contours(
     def _from_segments() -> List[np.ndarray]:
         if not detection.segments:
             return []
-        pts = np.asarray(detection.segments, dtype=np.int32)
-        if pts.ndim == 2 and pts.shape[1] == 2 and len(pts) >= 3:
-            return [pts]
-        return []
+        polys = []
+        for part in detection.segments:
+            pts = np.asarray(part, dtype=np.int32)
+            if len(pts) >= 3:
+                polys.append(pts)
+        return polys
 
     def _from_masks() -> List[np.ndarray]:
         if not detection.masks:

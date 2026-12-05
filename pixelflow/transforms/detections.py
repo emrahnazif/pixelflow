@@ -41,7 +41,7 @@ def _warp_detection(detection: Detection, matrix: np.ndarray, out_size: Tuple[in
         detection.keypoints = [kp.with_xy(x, y) for kp, (x, y) in zip(detection.keypoints, points)]
 
     if detection.segments:
-        detection.segments = apply(matrix, detection.segments)
+        detection.segments = [apply(matrix, part) for part in detection.segments]
 
     if detection.masks is not None:
         height, width = out_size
@@ -134,7 +134,7 @@ def flip_horizontal_detections(
 
         # Transform segments
         if detection.segments is not None:
-            detection.segments = [[w - x, y] for x, y in detection.segments]
+            detection.segments = [[[w - x, y] for x, y in part] for part in detection.segments]
 
         # Transform masks
         if detection.masks is not None:
@@ -191,7 +191,7 @@ def flip_vertical_detections(
 
         # Transform segments
         if detection.segments is not None:
-            detection.segments = [[x, h - y] for x, y in detection.segments]
+            detection.segments = [[[x, h - y] for x, y in part] for part in detection.segments]
 
         # Transform masks
         if detection.masks is not None:
