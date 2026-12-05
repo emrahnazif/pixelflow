@@ -7,7 +7,7 @@ from typing import (List, Dict, Any, Union, Optional)
 from pixelflow.arrays import to_numpy
 from pixelflow.labels import build_name_index, get_label_info
 from pixelflow.masks import decode_rle
-from pixelflow.validators import round_coord, validate_polygon
+from pixelflow.validators import points_bbox, round_coord, validate_polygon
 
 __all__ = [
     "from_arrays",
@@ -38,11 +38,6 @@ def _build_keypoints(kpt_data, kp_names):
     ]
 
 
-def _hull_bbox(points):
-    xs, ys = zip(*points)
-    return [min(xs), min(ys), max(xs), max(ys)]
-
-
 def _detection_from_quad(quad, text, confidence=None):
     from .detections import Detection
 
@@ -50,7 +45,7 @@ def _detection_from_quad(quad, text, confidence=None):
     if detection.segments is None or len(detection.segments) != 1 or len(detection.segments[0]) != 4:
         return None
 
-    detection.bbox = _hull_bbox(detection.segments[0])
+    detection.bbox = points_bbox(detection.segments[0])
     return detection
 
 
@@ -218,7 +213,7 @@ def from_florence2(
 
             detection = Detection(
                 # The hull spans every polygon of the instance, not just the first.
-                bbox=_hull_bbox([p for poly in all_polygons for p in poly]),
+                bbox=points_bbox([p for poly in all_polygons for p in poly]),
                 segments=all_polygons,  # every part of the instance
                 confidence=1.0,
                 **_florence2_label_fields(label, label_to_id, names_a_class)

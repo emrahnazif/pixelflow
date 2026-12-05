@@ -50,7 +50,7 @@ empty list). The last fields are filled later, by the PixelFlow step named in th
 | `class_id` | The class number from the model | the converter |
 | `class_name` | The class name, such as `"Person"`, when the model or the `labels` you pass gives one | the converter |
 | `masks` | Segmentation masks, from segmentation models | the converter |
-| `segments` | The object's outline as a list of polygons, `[[[x, y], ...], ...]`: one polygon per separate part of the object | the converter, or `masks_to_segments()` |
+| `segments` | The object's outline as a list of polygons, `[[[x, y], ...], ...]`: one polygon per separate part of the object | the converter, `masks_to_segments()`, or [a dataset](/docs/utilities/datasets.md) |
 | `keypoints` | Landmarks as `KeyPoint` objects (`x`, `y`, `id`, `name`, `confidence`, `visible`), from pose models | the converter |
 | `text` | Text the model produced for this object: what an OCR model read, or a caption | the converter |
 | `tracker_id` | The same number for the same object in every frame of a video | [the tracker](/docs/tracking/tracker.md) |

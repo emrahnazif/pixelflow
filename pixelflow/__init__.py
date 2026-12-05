@@ -9,6 +9,7 @@ from . import colors
 from . import slicer
 from . import smoother
 from . import timer
+from . import datasets
 
 # Result types and their converters. Every model output PixelFlow understands becomes
 # one of two things: Detections for anything that localises, Classifications for
@@ -78,6 +79,9 @@ __all__ = [
 
     # Image transformations
     "transform",
+
+    # Labelled datasets on disk
+    "datasets",
 
     # Media handling
     "media",

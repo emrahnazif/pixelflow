@@ -105,6 +105,12 @@ def validate_segments(segments):
     return polygons or None
 
 
+def points_bbox(points) -> list:
+    """The `[x1, y1, x2, y2]` box around `(x, y)` points (any `(N, 2)` array-like)."""
+    points = np.asarray(points, dtype=float).reshape(-1, 2)
+    return [*points.min(axis=0).tolist(), *points.max(axis=0).tolist()]
+
+
 def round_to_decimal(value, decimals: int = CONFIDENCE_DECIMALS):
     """Round `value` to `decimals` places, passing `None` through."""
     if value is not None:

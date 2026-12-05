@@ -47,6 +47,7 @@ dependencies = [
     "opencv-python>=4.8.0",
     "scipy>=1.10.0",
     "Pillow>=9.0.0",
+    "PyYAML>=5.1",
 ]
 
 [project.optional-dependencies]
@@ -72,6 +73,7 @@ packages = [
     "pixelflow",
     "pixelflow.annotators",
     "pixelflow.classifications",
+    "pixelflow.datasets",
     "pixelflow.detections",
     "pixelflow.tracker",
     "pixelflow.tracker.botsort",

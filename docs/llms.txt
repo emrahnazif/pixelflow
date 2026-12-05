@@ -29,6 +29,7 @@ https://emrah.fr/pixelflow/.
 ## Utilities
 
 - [Look at past and future frames with a buffer](utilities/buffer.md): Hold the last few frames of a video with their results, so each frame can be processed knowing the frames before and after it, with pf.Buffer.
+- [Read and write labelled datasets](utilities/datasets.md): Read COCO, YOLO, Pascal VOC and class-folder datasets as Detections and Classifications, and write datasets as COCO or YOLO, with pf.datasets.
 - [Read and write images, videos and cameras](utilities/media.md): Read images, videos and camera streams as RGB arrays, and write them back to files, with VideoReader, VideoWriter and read_image.
 - [Detect small objects in large images](utilities/sliced-inference.md): Find small objects a model misses in a large image by running it on overlapping slices and merging the results, with SlicedInference.
 - [Resize, crop, rotate and flip images and detections](utilities/transforms.md): Resize, crop, rotate, flip and adjust the contrast of images, and move detections along with the image so they stay aligned, with pf.transform.

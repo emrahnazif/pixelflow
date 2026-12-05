@@ -107,6 +107,21 @@ polygon = pf.mask_to_polygon(mask)                        # or one mask at a tim
 
 `det.segments` is a list of polygons, one per separate part of the object.
 
+### Datasets - Labels on Disk
+
+Labelled datasets read into the same `Detections`, so filters and annotators work on labels too:
+
+```python
+import pixelflow as pf
+
+dataset = pf.datasets.read("datasets/street-objects")    # COCO, YOLO, Pascal VOC or class folders
+dataset.classes                                         # names, in class_id order
+for item in dataset.items:                              # image path, width, height, split, labels
+    print(item.image, item.split, len(item.labels))
+
+pf.datasets.write(dataset, "datasets/street-objects-yolo", format="yolo")   # or "coco"
+```
+
 ### Classifications - When the Model Only Names
 
 A classifier localises nothing, so its result carries no geometry at all:

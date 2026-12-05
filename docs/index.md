@@ -74,3 +74,5 @@ Images in PixelFlow are NumPy arrays in RGB order: `pf.read_image` returns one a
 - [Visualization](/docs/visualization/overview.md): every way to draw results on an image.
 - [Tracking](/docs/tracking/tracker.md): follow objects from frame to frame in a video.
 - [Media](/docs/utilities/media.md): read and write images, videos and camera streams.
+- [Datasets](/docs/utilities/datasets.md): read COCO, YOLO, Pascal VOC and class-folder
+  datasets as Detections, and write COCO or YOLO.

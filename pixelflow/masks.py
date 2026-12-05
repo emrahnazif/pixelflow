@@ -133,6 +133,12 @@ def select_rasters(masks, shape=None):
     return [m for m in rasters if m.shape == tuple(shape)]
 
 
+def merge_rasters(masks, shape=None):
+    """OR the rasters `select_rasters` picks into one 2D mask, or `None` when there are none."""
+    rasters = select_rasters(masks, shape)
+    return np.logical_or.reduce(rasters) if rasters else None
+
+
 def trace_regions(mask, tolerance: float = 1.5, largest_only: bool = False):
     """Trace each 4-connected region of a 2D mask into a polygon, largest first (`[]` if empty)."""
     mask = np.asarray(mask)
