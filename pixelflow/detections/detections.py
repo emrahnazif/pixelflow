@@ -39,10 +39,13 @@ def _is_png_encodable(mask: np.ndarray) -> bool:
 
 
 class KeyPoint:
-    """One landmark of a detected object: pixel `(x, y)` (rounded to 2 decimals), vocabulary `id`, optional `name` and raw `confidence`."""
+    """One landmark of a detected object: pixel `(x, y)` (rounded to 2 decimals), vocabulary `id`, optional `name` and raw `confidence`.
+
+    `visible` is a labelled landmark's visibility: `True` visible, `False` labelled but occluded, `None` unknown.
+    """
 
     def __init__(self, x: float, y: float, id: int, name: Optional[str] = None,
-                 confidence: Optional[float] = None):
+                 confidence: Optional[float] = None, visible: Optional[bool] = None):
         # __init__ is the choke point: with_xy funnels every transform through it.
         # round_coord raises on a non-finite coordinate, which is deliberate -
         # unlike bbox there is no None convention for consumers to guard against.
@@ -51,10 +54,11 @@ class KeyPoint:
         self.id = id
         self.name = name
         self.confidence = confidence
+        self.visible = bool(visible) if visible is not None else None
 
     def with_xy(self, x: float, y: float) -> "KeyPoint":
-        """Return a copy moved to `(x, y)`, preserving `id`, `name`, and `confidence`."""
-        return KeyPoint(x, y, self.id, self.name, self.confidence)
+        """Return a copy moved to `(x, y)`, preserving `id`, `name`, `confidence`, and `visible`."""
+        return KeyPoint(x, y, self.id, self.name, self.confidence, self.visible)
 
     def _clone(self) -> "KeyPoint":
         twin = object.__new__(KeyPoint)
@@ -71,6 +75,7 @@ class KeyPoint:
             "id": int(self.id) if self.id is not None else None,
             "name": self.name,
             "confidence": float(self.confidence) if self.confidence is not None else None,
+            "visible": self.visible,
         }
 
     @classmethod

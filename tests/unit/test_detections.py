@@ -37,6 +37,15 @@ class TestKeyPoint:
         assert data["name"] == "nose"
         assert data["id"] == 0
         assert data["confidence"] == 0.9
+        assert data["visible"] is None
+
+    def test_keypoint_visible_survives_moves_and_json(self):
+        """Occlusion is labelled data: transforms and serialization must keep it."""
+        kp = pf.KeyPoint(1, 2, id=3, visible=np.bool_(False))
+        assert kp.visible is False
+        assert kp.with_xy(5, 6).visible is False
+        assert pf.KeyPoint.from_dict(kp.to_dict()).visible is False
+        assert pf.KeyPoint.from_dict({"x": 1, "y": 2, "id": 0}).visible is None
 
     def test_keypoint_numpy_conversion(self):
         """Test keypoint with numpy numeric types."""

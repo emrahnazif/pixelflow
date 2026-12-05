@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`KeyPoint.visible` records whether a labelled keypoint is visible (`True`), occluded (`False`) or unknown (`None`)**, so COCO and YOLO pose labels keep the difference between visible and occluded landmarks. It survives transforms, `copy()` and JSON.
 
 - **`Detections.filter_by_class_name(class_names, case_sensitive=False, exclude=False)` filters detections by `class_name`**, case-insensitive by default, so closed-vocabulary and open-vocabulary models alike can be filtered by name without looking up numeric class IDs. `filter_by_class_id` stays strictly for `class_id` and now also accepts `exclude=True`. `remap_class_ids` accepts an optional `to_name` to assign a new `class_name` instead of clearing it to `None`.
 - **`pf.from_transformers` now converts Hugging Face Transformers outputs**, supporting both `pipeline("object-detection" | "zero-shot-object-detection" | "image-segmentation")` lists and `processor.post_process_object_detection` / `post_process_grounded_object_detection` dicts (DETR, RT-DETR, OWL-ViT, GroundingDINO).
