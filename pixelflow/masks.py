@@ -68,6 +68,63 @@ def mask_to_polygon(mask, tolerance: float = 1.5):
     return polygons[0] if polygons else None
 
 
+def decode_rle(rle) -> np.ndarray:
+    """Decode a COCO RLE dict (`size` [height, width], `counts` as a list or compressed string) to a bool mask.
+
+    Raises `ValueError` describing what is wrong with a malformed RLE.
+    """
+    try:
+        height, width = (int(v) for v in rle["size"])
+        counts = rle["counts"]
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("RLE needs 'size' [height, width] and 'counts'") from None
+    if isinstance(counts, (str, bytes)):
+        counts = _rle_from_string(counts.decode() if isinstance(counts, bytes) else counts)
+    counts = np.asarray(counts, dtype=np.int64)
+    if counts.sum() != height * width:
+        raise ValueError(f"RLE counts cover {int(counts.sum())} pixels, but size {height}x{width} "
+                         f"has {height * width}")
+    # Runs alternate background, foreground, ... and walk the image column by column.
+    values = np.arange(len(counts)) % 2 == 1
+    return np.repeat(values, counts).reshape((height, width), order="F")
+
+
+def _rle_from_string(text: str) -> np.ndarray:
+    """Decode the compressed RLE string of pycocotools (a LEB128-like run encoding).
+
+    Vectorised: masks arrive per frame from Falcon Perception, and a character-at-a-time
+    loop was most of the decode time on a full-HD mask.
+    """
+    chars = np.frombuffer(text.encode("ascii"), dtype=np.uint8).astype(np.int64) - 48
+    if chars.size == 0:
+        return chars
+    if chars[-1] & 0x20:
+        raise ValueError("RLE counts string is truncated (its last character continues a number)")
+    # Each number is 5-bit groups, least significant first; 0x20 marks "more groups follow".
+    ends = np.flatnonzero((chars & 0x20) == 0)
+    starts = np.concatenate(([0], ends[:-1] + 1))
+    lengths = ends - starts + 1
+    shifts = 5 * (np.arange(chars.size) - np.repeat(starts, lengths))
+    counts = np.add.reduceat((chars & 0x1F) << shifts, starts)
+    # 0x10 in the last group is the sign bit.
+    negative = (chars[ends] & 0x10) != 0
+    counts[negative] -= np.left_shift(1, 5 * lengths[negative])
+    # From the third run on, each count is stored as the difference from the count two before.
+    counts[2::2] = np.cumsum(counts[2::2])
+    counts[1::2] = np.cumsum(counts[1::2])
+    return counts
+
+
+def encode_rle(mask: np.ndarray) -> dict:
+    """Encode a 2D mask as uncompressed COCO RLE: `{"size": [height, width], "counts": [...]}`."""
+    flat = np.asarray(mask, dtype=bool).ravel(order="F")
+    changes = np.flatnonzero(flat[1:] != flat[:-1]) + 1
+    counts = np.diff(np.concatenate(([0], changes, [flat.size]))).tolist()
+    if flat.size and flat[0]:
+        counts = [0] + counts  # runs always start with background
+    return {"size": list(mask.shape), "counts": counts}
+
+
 def select_rasters(masks, shape=None):
     """The 2D raster masks in `masks` of `shape` (default: the first raster's shape)."""
     rasters = [m for m in masks or () if isinstance(m, np.ndarray) and m.ndim == 2]

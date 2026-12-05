@@ -46,3 +46,20 @@ def black_canvas(height=240, width=320):
     annotation but the wrong one for asserting that a pixel changed.
     """
     return np.zeros((height, width, 3), dtype=np.uint8)
+
+
+def rle_to_string(counts):
+    """pycocotools' rleToString: the compressed COCO RLE string, to check decoders without pycocotools."""
+    chars = []
+    for i, x in enumerate(counts):
+        if i > 2:
+            x -= counts[i - 2]
+        more = True
+        while more:
+            c = x & 0x1F
+            x >>= 5
+            more = (x != -1) if c & 0x10 else (x != 0)
+            if more:
+                c |= 0x20
+            chars.append(chr(c + 48))
+    return "".join(chars)

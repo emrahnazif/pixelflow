@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 import pixelflow as pf
+import pixelflow.masks
 from pixelflow.masks import simplify_polygon
 from pixelflow.validators import validate_polygon
 
@@ -372,3 +373,29 @@ class TestSimplify:
         assert detection.masks[0] is raster
         assert len(detection.masks[1]) == 4
 
+
+class TestDecodeRle:
+    """COCO RLE, as COCO datasets and Falcon Perception store masks."""
+
+    def test_list_and_compressed_counts_decode_to_the_same_mask(self):
+        from pixelflow.masks import decode_rle
+        from tests.helpers import rle_to_string
+
+        mask = np.zeros((5, 7), dtype=bool)
+        mask[0:3, 0:2] = True   # starts on the first pixel: counts open with 0
+        mask[2:5, 4:7] = True
+        counts = pixelflow.masks.encode_rle(mask)["counts"]
+
+        assert np.array_equal(decode_rle({"size": [5, 7], "counts": counts}), mask)
+        assert np.array_equal(decode_rle({"size": [5, 7], "counts": rle_to_string(counts)}), mask)
+        assert np.array_equal(decode_rle({"size": [5, 7], "counts": rle_to_string(counts).encode()}), mask)
+
+    @pytest.mark.parametrize("rle, message", [
+        ({"counts": [1]}, "needs 'size'"),
+        ({"size": [2, 2], "counts": [1, 2]}, "cover 3 pixels, but size 2x2 has 4"),
+    ])
+    def test_malformed_rle_says_what_is_wrong(self, rle, message):
+        from pixelflow.masks import decode_rle
+
+        with pytest.raises(ValueError, match=message):
+            decode_rle(rle)

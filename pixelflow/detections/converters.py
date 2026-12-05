@@ -6,6 +6,7 @@ import numpy as np
 from typing import (List, Dict, Any, Union, Optional)
 from pixelflow.arrays import to_numpy
 from pixelflow.labels import build_name_index, get_label_info
+from pixelflow.masks import decode_rle
 from pixelflow.validators import round_coord, validate_polygon
 
 __all__ = [
@@ -801,18 +802,6 @@ def _resize_mask(mask: np.ndarray, width: int, height: int) -> np.ndarray:
     ).astype(bool)
 
 
-def _decode_rle(rle: Dict[str, Any]) -> np.ndarray:
-    try:
-        from pycocotools import mask as coco_mask
-    except ImportError:
-        raise ImportError(
-            "pycocotools is required to decode COCO RLE masks from falcon-perception. "
-            "Install it with: pip install pycocotools"
-        )
-    decoded = coco_mask.decode(rle)  # uint8, shape (H, W), Fortran-order
-    return decoded.astype(bool)
-
-
 def from_falcon_perception(
     output: Any,
     image_size: Optional[tuple] = None,
@@ -821,7 +810,7 @@ def from_falcon_perception(
     """Convert Falcon Perception local `AuxOutput` or server dict output into `Detections`.
 
     `image_size=(width, height)` is required for `AuxOutput` (normalized boxes) and
-    optional for dict responses (resizes decoded RLE masks, which require `pycocotools`).
+    optional for dict responses (resizes decoded RLE masks).
     """
     from .detections import Detections, Detection
 
@@ -869,7 +858,7 @@ def from_falcon_perception(
             masks = None
             rle = entry.get("rle", None)
             if rle is not None:
-                mask = _decode_rle(rle)
+                mask = decode_rle(rle)
                 if image_size is not None:
                     mask = _resize_mask(mask, api_w, api_h)
                 masks = [mask]
@@ -936,7 +925,7 @@ def from_falcon_perception(
         if masks_rle is not None and i < len(masks_rle):
             rle = masks_rle[i]
             if rle is not None:
-                masks = [_resize_mask(_decode_rle(rle), img_w, img_h)]
+                masks = [_resize_mask(decode_rle(rle), img_w, img_h)]
 
         detection = Detection(
             bbox=[x1, y1, x2, y2],

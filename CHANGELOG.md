@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`pf.from_falcon_perception` decodes RLE masks without pycocotools.** Falcon Perception results with masks used to raise `ImportError` unless pycocotools was installed, a dependency pixelflow never listed and one that builds from C source. PixelFlow now decodes COCO RLE itself, compressed strings included, with the same decoder `pf.datasets` uses for COCO crowd masks.
 - **`from_ultralytics` now raises `ValueError` on multi-image lists** instead of silently dropping every image after the first (matching `from_ultralytics_classification` and `from_transformers`).
 - **`pf.annotate.keypoint_skeleton` warns when detections carry only unnamed keypoints**, rather than silently drawing nothing when `labels` with keypoint names were omitted.
 - **`TimeTracker.update` warns once after 10 frames if no detection ever carries a `tracker_id`**, matching `Crossings` so missing tracking is caught early without warning during tracker warmup.

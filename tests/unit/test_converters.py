@@ -10,6 +10,8 @@ from dataclasses import dataclass
 import numpy as np
 from types import SimpleNamespace
 import pixelflow as pf
+import pixelflow.masks
+from tests.helpers import rle_to_string
 
 
 # ============================================================================
@@ -853,6 +855,30 @@ class TestFalconPerceptionConverter:
                 output, image_size=(100, 100), label="cat"
             )
         assert len(detections) == 1
+
+    def test_server_rle_masks_decode_without_pycocotools(self):
+        """Server responses carry compressed COCO RLE, which PixelFlow decodes itself."""
+        mask = np.zeros((6, 8), dtype=bool)
+        mask[1:4, 2:7] = True
+        counts = pixelflow.masks.encode_rle(mask)["counts"]
+        output = {"masks": [{"label": "cat", "bbox": [2, 1, 7, 4],
+                             "rle": {"size": [6, 8], "counts": rle_to_string(counts)}}]}
+
+        detections = pf.from_falcon_perception(output)
+
+        assert np.array_equal(detections[0].masks[0], mask)
+
+    def test_raw_rle_masks_are_resized_to_the_image(self):
+        mask = np.zeros((4, 4), dtype=bool)
+        mask[:2, :2] = True
+        rle = pixelflow.masks.encode_rle(mask)
+        output = MockAuxOutput(bboxes_raw=[{"x": 0.25, "y": 0.25}, {"w": 0.5, "h": 0.5}],
+                               masks_rle=[rle])
+
+        detections = pf.from_falcon_perception(output, image_size=(8, 8), label="cat")
+
+        assert detections[0].masks[0].shape == (8, 8)
+        assert detections[0].masks[0][:4, :4].all() and not detections[0].masks[0][4:].any()
 
     def test_empty_bboxes_raw_returns_zero_detections(self):
         """Empty bboxes_raw returns 0 detections without warning."""
