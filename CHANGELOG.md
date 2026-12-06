@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-06
+
+`pf.datasets.write` can name each image and hardlink it instead of copying, so images kept
+under hashed names export under their real names without doubling disk use.
+
 ### Added
 
 - **`pf.datasets.Item` takes a `name`, the file name `pf.datasets.write` gives the image.** Images kept under other names, such as a hash in a media store, can now be exported under their real names. Without a `name`, the image keeps its own file name, as before.
