@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`pf.datasets.Item` takes a `name`, the file name `pf.datasets.write` gives the image.** Images kept under other names, such as a hash in a media store, can now be exported under their real names. Without a `name`, the image keeps its own file name, as before.
+- **`pf.datasets.write(..., link=True)` hardlinks the images instead of copying them.** An export next to the source then takes no extra disk space. Where a link cannot be made, such as on another disk, the image is copied.
 
 ## [0.12.1] - 2026-12-06
 

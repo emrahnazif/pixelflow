@@ -1,5 +1,6 @@
 """Dataset, Item and DatasetError, plus helpers shared by the format readers and writers."""
 
+import os
 import shutil
 from pathlib import Path
 from typing import Iterator, List, Optional, Sequence, Tuple, Union
@@ -187,8 +188,14 @@ def keypoint_count(dataset: Dataset) -> int:
     return len(dataset.keypoint_names)
 
 
-def copy_image(item: Item, destination: Path) -> None:
+def copy_image(item: Item, destination: Path, link: bool = False) -> None:
     if not item.image.is_file():
         raise DatasetError(f"{item.image}: image file not found, so it cannot be copied to {destination}")
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if link:
+        try:
+            os.link(item.image, destination)
+            return
+        except OSError:  # another filesystem, or one without hardlinks: copy instead
+            pass
     shutil.copyfile(item.image, destination)

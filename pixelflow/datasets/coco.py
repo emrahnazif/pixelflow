@@ -190,7 +190,7 @@ def _area(points) -> float:
 
 # --- writing ---------------------------------------------------------------------------
 
-def write(dataset: Dataset, path: Path) -> None:
+def write(dataset: Dataset, path: Path, link: bool = False) -> None:
     if keypoint_count(dataset) and not dataset.keypoint_names:
         raise DatasetError("objects have keypoints, but COCO names every keypoint: "
                            "set dataset.keypoint_names")
@@ -211,7 +211,7 @@ def write(dataset: Dataset, path: Path) -> None:
         folder = path / split if split else path
         images, annotations = [], []
         for image_id, (item, name) in enumerate(entries, start=1):
-            copy_image(item, folder / name)
+            copy_image(item, folder / name, link)
             images.append({"id": image_id, "file_name": name,
                            "width": item.width, "height": item.height})
             for detection in item.labels:

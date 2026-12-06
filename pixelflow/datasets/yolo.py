@@ -243,7 +243,7 @@ def _box(coords, width, height) -> List[float]:
 
 # --- writing ---------------------------------------------------------------------------
 
-def write(dataset: Dataset, path: Path) -> None:
+def write(dataset: Dataset, path: Path, link: bool = False) -> None:
     import yaml
 
     keypoints = keypoint_count(dataset)
@@ -251,7 +251,7 @@ def write(dataset: Dataset, path: Path) -> None:
     names = output_names(dataset.items)
     for item, name in zip(dataset.items, names):
         sub = Path(item.split) if item.split else Path()
-        copy_image(item, path / "images" / sub / name)
+        copy_image(item, path / "images" / sub / name, link)
         label = path / "labels" / sub / Path(name).with_suffix(".txt")
         label.parent.mkdir(parents=True, exist_ok=True)
         lines = [_line(d, item.width, item.height, keypoints) for d in item.labels]

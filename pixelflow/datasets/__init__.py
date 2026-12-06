@@ -41,10 +41,12 @@ def read(path: Union[str, Path], format: Optional[str] = None) -> Dataset:
             gc.enable()
 
 
-def write(dataset: Dataset, path: Union[str, Path], format: str) -> None:
+def write(dataset: Dataset, path: Union[str, Path], format: str, link: bool = False) -> None:
     """Write `dataset` and copies of its images to the new or empty directory `path`.
 
     `format` is `"coco"` or `"yolo"`; YOLO coordinates are normalised by each item's size.
+    `link=True` hardlinks each image instead of copying it, and copies where a link cannot be
+    made (another filesystem). A linked image shares its bytes with the source file.
     """
     if format not in WRITERS:
         raise ValueError(f"format must be one of {sorted(WRITERS)}, got {format!r}")
@@ -55,7 +57,7 @@ def write(dataset: Dataset, path: Union[str, Path], format: str) -> None:
     # Checked before anything is written, for every format alike.
     check_detections(dataset, format.upper())
     check_class_ids(dataset)
-    WRITERS[format](dataset, path)
+    WRITERS[format](dataset, path, link)
 
 
 def detect(path: Union[str, Path]) -> Optional[str]:

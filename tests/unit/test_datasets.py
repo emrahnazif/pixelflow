@@ -485,3 +485,27 @@ class TestWriteNamesAndLinks:
     def test_a_name_with_folders_is_refused(self, tmp_path, name):
         with pytest.raises(ValueError, match="file name without folders"):
             Item(tmp_path / "x.jpg", 1, 1, name=name)
+
+    @pytest.mark.parametrize("format", ["coco", "yolo"])
+    def test_link_shares_the_source_bytes(self, tmp_path, format):
+        dataset = self._hashed(tmp_path)
+        pf.datasets.write(dataset, tmp_path / "out", format=format, link=True)
+        written = {item.image.name: item.image for item in pf.datasets.read(tmp_path / "out").items}
+        assert written["IMG_0042.jpg"].samefile(dataset.items[0].image)
+
+    def test_by_default_images_are_copied(self, tmp_path):
+        dataset = self._hashed(tmp_path)
+        pf.datasets.write(dataset, tmp_path / "out", format="yolo")
+        written = tmp_path / "out" / "images" / "train" / "IMG_0042.jpg"
+        assert not written.samefile(dataset.items[0].image)
+
+    def test_link_copies_when_a_link_cannot_be_made(self, tmp_path, monkeypatch):
+        def cross_device(source, destination):
+            raise OSError(18, "Invalid cross-device link")
+
+        monkeypatch.setattr("os.link", cross_device)
+        dataset = self._hashed(tmp_path)
+        pf.datasets.write(dataset, tmp_path / "out", format="yolo", link=True)
+        written = tmp_path / "out" / "images" / "train" / "IMG_0042.jpg"
+        assert written.read_bytes() == dataset.items[0].image.read_bytes()
+        assert not written.samefile(dataset.items[0].image)

@@ -136,6 +136,15 @@ item = pf.datasets.Item("media/3f/3f9a01.jpg", 1920, 1080, "train", detections, 
 
 Two images with the same name in one split get `_1`, `_2` added, so no file overwrites another.
 
+`write` copies the images. To export next to the source without doubling the disk space, pass
+`link=True`: each image is then a hardlink to the source file, or a copy where a link cannot be
+made, such as on another disk. A linked image is the same file as its source, so editing one in
+place changes the other.
+
+```python
+pf.datasets.write(dataset, "datasets/street-objects-yolo", format="yolo", link=True)
+```
+
 ## When reading fails
 
 A dataset that cannot be read raises `pf.datasets.DatasetError`, a `ValueError` whose message
