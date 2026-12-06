@@ -25,23 +25,29 @@ class Item:
     """One labelled image: its `image` path, pixel `width` and `height`, `split` and `labels`.
 
     `split` is `"train"`, `"val"`, `"test"` or `None`. `labels` is `Detections`, or
-    `Classifications` for an image-level dataset.
+    `Classifications` for an image-level dataset. `name` is the file name `write` gives the
+    image, such as `"IMG_0042.jpg"`; `None` keeps the name of the `image` file.
     """
 
-    __slots__ = ("image", "width", "height", "split", "labels")
+    __slots__ = ("image", "width", "height", "split", "labels", "name")
 
     def __init__(self, image: Union[str, Path], width: int, height: int,
                  split: Optional[str] = None,
-                 labels: Optional[Union[Detections, Classifications]] = None):
+                 labels: Optional[Union[Detections, Classifications]] = None,
+                 name: Optional[str] = None):
         self.image = Path(image)
         self.width = int(width)
         self.height = int(height)
         self.split = split
         self.labels = labels if labels is not None else Detections()
+        if name is not None and (Path(name).name != name or name in ("", ".", "..") or "\\" in name):
+            raise ValueError(f"name must be a file name without folders, got {name!r}")
+        self.name = name
 
     def __repr__(self) -> str:
+        name = f", name={self.name!r}" if self.name is not None else ""
         return (f"Item(image={str(self.image)!r}, width={self.width}, height={self.height}, "
-                f"split={self.split!r}, labels={len(self.labels)})")
+                f"split={self.split!r}, labels={len(self.labels)}{name})")
 
 
 class Dataset:
@@ -144,14 +150,15 @@ def check_class_ids(dataset: Dataset) -> None:
 
 
 def output_names(items: Sequence[Item]) -> List[str]:
-    """A file name per item, unique by stem within its split, keeping the original name where free."""
+    """A file name per item, unique by stem within its split, keeping the item's name where free."""
     taken = set()
     names = []
     for item in items:
-        stem, suffix, n = item.image.stem, item.image.suffix, 1
+        wanted = Path(item.name) if item.name is not None else item.image
+        stem, suffix, n = wanted.stem, wanted.suffix, 1
         # The stem must be unique, not just the name: a.jpg and a.png would share a.txt in YOLO.
         while (item.split, stem.lower()) in taken:
-            stem = f"{item.image.stem}_{n}"
+            stem = f"{wanted.stem}_{n}"
             n += 1
         taken.add((item.split, stem.lower()))
         names.append(stem + suffix)

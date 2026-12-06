@@ -52,7 +52,7 @@ A `Dataset` holds:
 
 | Attribute | What it holds |
 |-----------|---------------|
-| `items` | One `Item` per image, with `image` (its path), `width`, `height`, `split` and `labels` |
+| `items` | One `Item` per image, with `image` (its path), `width`, `height`, `split`, `labels`, and `name`, the file name `write` gives it (`None` keeps the image's own) |
 | `classes` | The class names in order. A label's `class_id` is its position in this list |
 | `keypoint_names`, `skeleton` | For pose datasets: the keypoint names, and the pairs of keypoint numbers joined by a line |
 | `format` | The format it was read from, or `None` for a dataset built in code |
@@ -126,6 +126,15 @@ pf.datasets.write(dataset, "datasets/photos-coco", format="coco")
 
 Each `class_id` must be a position in `classes`. `write` checks this before writing anything
 and names the image and label that break it.
+
+Each image is written under its own file name. When images are stored under other names, such
+as a hash in a media store, give each item the name to write instead:
+
+```python
+item = pf.datasets.Item("media/3f/3f9a01.jpg", 1920, 1080, "train", detections, name="IMG_0042.jpg")
+```
+
+Two images with the same name in one split get `_1`, `_2` added, so no file overwrites another.
 
 ## When reading fails
 

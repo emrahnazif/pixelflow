@@ -454,3 +454,34 @@ class TestReadWrite:
 
         assert sorted(i.image.name for i in back.items) == ["x.jpg", "x_1.png"]
         assert sorted(len(i.labels) for i in back.items) == [0, 1]
+
+
+class TestWriteNamesAndLinks:
+    """Exports from stores that name files by hash, and exports that cost no extra disk."""
+
+    def _hashed(self, tmp_path):
+        store = tmp_path / "media" / "3f"
+        first = make_image(store / "3f9a01.jpg")
+        second = make_image(store / "77c2b4.jpg")
+        det = pf.Detection(bbox=[1, 1, 9, 9], class_id=0)
+        items = [Item(first, 200, 100, "train", pf.Detections([det]), name="IMG_0042.jpg"),
+                 Item(second, 200, 100, "train", pf.Detections([det]), name="IMG_0042.jpg")]
+        return Dataset(items, ["car"])
+
+    @pytest.mark.parametrize("format", ["coco", "yolo"])
+    def test_items_are_written_under_their_name(self, tmp_path, format):
+        out = tmp_path / "out"
+        pf.datasets.write(self._hashed(tmp_path), out, format=format)
+        names = sorted(item.image.name for item in pf.datasets.read(out).items)
+        assert names == ["IMG_0042.jpg", "IMG_0042_1.jpg"]  # still unique within the split
+
+    def test_without_a_name_the_image_file_name_is_kept(self, tmp_path):
+        image = make_image(tmp_path / "street.jpg")
+        assert Item(image, 200, 100).name is None
+        pf.datasets.write(Dataset([Item(image, 200, 100)], ["car"]), tmp_path / "out", format="yolo")
+        assert (tmp_path / "out" / "images" / "street.jpg").is_file()
+
+    @pytest.mark.parametrize("name", ["a/b.jpg", "../b.jpg", "..", "", "a\\b.jpg"])
+    def test_a_name_with_folders_is_refused(self, tmp_path, name):
+        with pytest.raises(ValueError, match="file name without folders"):
+            Item(tmp_path / "x.jpg", 1, 1, name=name)

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`pf.datasets.Item` takes a `name`, the file name `pf.datasets.write` gives the image.** Images kept under other names, such as a hash in a media store, can now be exported under their real names. Without a `name`, the image keeps its own file name, as before.
+
 ## [0.12.1] - 2026-12-06
 
 `pf.datasets.detect` tells a labelled dataset from a plain folder of images before anything is
