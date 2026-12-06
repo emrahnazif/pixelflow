@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-06
+
+`pf.datasets.detect` tells a labelled dataset from a plain folder of images before anything is
+read.
+
 ### Added
 
 - **`pf.datasets.detect(path)` returns the format of the dataset at `path`, or `None` when nothing there looks like a dataset.** An app importing whatever a user drops can now tell "no labels here", which is normal for a folder of photos, from "these labels are broken", which `pf.datasets.read` reports as a `DatasetError`. `detect` raises only when the path does not exist or matches more than one format.
