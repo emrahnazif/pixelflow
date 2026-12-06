@@ -30,6 +30,24 @@ to say which: `pf.datasets.read(path, format="coco")`. The formats are `"coco"`,
 `"voc"` and `"folders"`. You can also pass the file itself, such as `data.yaml` or one split's
 `.json`.
 
+To ask whether a path holds a dataset at all, before reading it, use `detect`. It returns the
+format, or `None` when nothing there looks like a dataset:
+
+```python
+import pixelflow as pf
+
+format = pf.datasets.detect("uploads/street-photos")
+if format is None:
+    print("plain images, no labels")
+else:
+    dataset = pf.datasets.read("uploads/street-photos", format=format)
+```
+
+This keeps "there are no labels here", which is normal for a folder of photos, apart from "these
+labels are broken", which `read` reports as a `DatasetError`. `detect` raises only when the path
+does not exist or matches more than one format. Any folder of image subfolders counts as class
+folders, so an app that never imports classification datasets can treat `"folders"` like `None`.
+
 A `Dataset` holds:
 
 | Attribute | What it holds |

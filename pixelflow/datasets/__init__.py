@@ -7,7 +7,7 @@ from typing import Optional, Union
 from . import coco, folders, voc, yolo
 from .core import Dataset, DatasetError, Item, check_class_ids, check_detections
 
-__all__ = ["read", "write", "Dataset", "Item", "DatasetError"]
+__all__ = ["detect", "read", "write", "Dataset", "Item", "DatasetError"]
 
 READERS = {"coco": coco.read, "yolo": yolo.read, "voc": voc.read, "folders": folders.read}
 WRITERS = {"coco": coco.write, "yolo": yolo.write}
@@ -20,10 +20,14 @@ def read(path: Union[str, Path], format: Optional[str] = None) -> Dataset:
     file and line or annotation at fault.
     """
     path = Path(path)
-    if not path.exists():
-        raise DatasetError(f"{path}: no such file or directory")
     if format is None:
-        format = _detect(path)
+        format = detect(path)
+        if format is None:
+            raise DatasetError(
+                f"{path}: no dataset found (looked for a YOLO data.yaml, COCO .json, Pascal VOC "
+                ".xml, or <class>/<image> folders)")
+    elif not path.exists():
+        raise DatasetError(f"{path}: no such file or directory")
     elif format not in READERS:
         raise ValueError(f"format must be one of {sorted(READERS)}, got {format!r}")
     # A read builds millions of small acyclic lists (polygon points), and the cyclic collector
@@ -54,13 +58,20 @@ def write(dataset: Dataset, path: Union[str, Path], format: str) -> None:
     WRITERS[format](dataset, path)
 
 
-def _detect(path: Path) -> str:
+def detect(path: Union[str, Path]) -> Optional[str]:
+    """Return the format of the dataset at `path` (`"coco"`, `"yolo"`, `"voc"`, `"folders"`), or `None`.
+
+    `None` means nothing there looks like a dataset, such as a plain image folder. Raises
+    `DatasetError` only when `path` does not exist or matches several formats.
+    """
+    path = Path(path)
+    if not path.exists():
+        raise DatasetError(f"{path}: no such file or directory")
     if path.is_file():
-        by_suffix = {".json": "coco", ".yaml": "yolo", ".yml": "yolo", ".xml": "voc"}
-        if path.suffix.lower() in by_suffix:
-            return by_suffix[path.suffix.lower()]
-        raise DatasetError(f"{path}: cannot tell the format from a {path.suffix or 'suffixless'} file; "
-                           "pass format=")
+        suffix = path.suffix.lower()
+        if suffix == ".json":
+            return "coco" if _looks_like_coco(path) else None
+        return {".yaml": "yolo", ".yml": "yolo", ".xml": "voc"}.get(suffix)
 
     found = []
     if yolo.find_config(path):
@@ -69,16 +80,12 @@ def _detect(path: Path) -> str:
         found.append("coco")
     if next(path.rglob("*.xml"), None) is not None:
         found.append("voc")
-    if len(found) == 1:
-        return found[0]
-    if found:
+    if len(found) > 1:
         raise DatasetError(f"{path}: looks like more than one format ({', '.join(found)}); pass format=")
+    if found:
+        return found[0]
     # Every format keeps images in folders, so class folders are only the answer when nothing else is.
-    if folders.looks_like(path):
-        return "folders"
-    raise DatasetError(
-        f"{path}: no dataset found (looked for a YOLO data.yaml, COCO .json, Pascal VOC .xml, "
-        "or <class>/<image> folders)")
+    return "folders" if folders.looks_like(path) else None
 
 
 def _looks_like_coco(file: Path) -> bool:

@@ -385,6 +385,39 @@ class TestReadWrite:
         with pytest.raises(ValueError, match="format must be one of"):
             pf.datasets.write(pf.datasets.read(coco_dir), tmp_path / "out", format="voc")
 
+    def test_detect_names_the_format_without_reading(self, coco_dir, yolo_dir, tmp_path):
+        make_image(tmp_path / "flowers" / "rose" / "1.jpg")
+        assert pf.datasets.detect(coco_dir) == "coco"
+        assert pf.datasets.detect(coco_dir / "train" / "_annotations.coco.json") == "coco"
+        assert pf.datasets.detect(yolo_dir) == "yolo"
+        assert pf.datasets.detect(yolo_dir / "data.yaml") == "yolo"
+        assert pf.datasets.detect(tmp_path / "flowers") == "folders"
+
+    def test_detect_returns_none_where_there_is_no_dataset(self, tmp_path):
+        """A plain image folder is the normal case for an importer, not an error."""
+        make_image(tmp_path / "photos" / "a.jpg")
+        make_image(tmp_path / "split" / "train" / "a.jpg")  # images directly in split folders
+        make_image(tmp_path / "split" / "val" / "b.jpg")
+        (tmp_path / "package.json").write_text('{"name": "app"}')
+        assert pf.datasets.detect(tmp_path / "photos") is None
+        assert pf.datasets.detect(tmp_path / "split") is None
+        assert pf.datasets.detect(tmp_path / "photos" / "a.jpg") is None
+        assert pf.datasets.detect(tmp_path / "package.json") is None
+
+    def test_detect_raises_only_for_ambiguity_or_a_missing_path(self, coco_dir, tmp_path):
+        with pytest.raises(DatasetError, match="no such file or directory"):
+            pf.datasets.detect(tmp_path / "missing")
+        (coco_dir / "data.yaml").write_text("names: [a]\n")
+        with pytest.raises(DatasetError, match="more than one format"):
+            pf.datasets.detect(coco_dir)
+
+    def test_a_broken_dataset_is_detected_so_read_reports_the_fault(self, tmp_path):
+        """detect says what it is; read is what says what is wrong with it."""
+        (tmp_path / "a.json").write_text('{"images": [}')
+        assert pf.datasets.detect(tmp_path) == "coco"
+        with pytest.raises(DatasetError, match="not valid JSON"):
+            pf.datasets.read(tmp_path)
+
     def test_nothing_recognisable_is_an_error(self, tmp_path):
         (tmp_path / "notes.txt").write_text("hello")
         with pytest.raises(DatasetError, match="no dataset found"):
